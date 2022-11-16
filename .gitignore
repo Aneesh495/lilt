@@ -1,0 +1,4 @@
+.pyret/
+compiled/
+node_modules/
+*.jarr
