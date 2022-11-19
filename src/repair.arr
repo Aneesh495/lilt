@@ -55,15 +55,23 @@ fun nearest(candidate :: Number, last :: Number, duration :: Number,
   end
 end
 
+fun input-error(window :: Interval, duration :: Number, preferred :: Number,
+    blocked :: List<Interval>) -> Option<String>:
+  if not(valid-span(window)): some("invalid search window")
+  else if (window.stop - window.start) > 10080: some("window exceeds one week")
+  else if not(num-is-integer(duration)) or (duration <= 0):
+    some("duration must be positive whole minutes")
+  else if not(num-is-integer(preferred)): some("preferred start must be a whole minute")
+  else if not(valid-blocks(blocked)): some("invalid blocked interval")
+  else: none
+  end
+end
+
 fun propose(window :: Interval, duration :: Number, preferred :: Number,
     blocked :: List<Interval>) -> Repair:
-  if not(valid-span(window)): invalid-input("invalid search window")
-  else if (window.stop - window.start) > 10080: invalid-input("window exceeds one week")
-  else if not(num-is-integer(duration)) or (duration <= 0):
-    invalid-input("duration must be positive whole minutes")
-  else if not(num-is-integer(preferred)): invalid-input("preferred start must be a whole minute")
-  else if not(valid-blocks(blocked)): invalid-input("invalid blocked interval")
-  else: nearest(window.start, window.stop - duration, duration, preferred, blocked, no-capacity)
+  cases (Option) input-error(window, duration, preferred, blocked):
+    | some(reason) => invalid-input(reason)
+    | none => nearest(window.start, window.stop - duration, duration, preferred, blocked, no-capacity)
   end
 end
 
