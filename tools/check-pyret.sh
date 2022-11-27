@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 2 ] || { printf '%s\n' "Usage: check-pyret.sh PROGRAM CHECK_COUNT" >&2; exit 2; }
+program=$1
+count=$2
+case $count in ''|*[!0-9]*) exit 2 ;; esac
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+package=${PYRET_NPM_DIR:-"$root/node_modules/pyret-npm"}
+compiler="$package/pyret-lang"
+[ -f "$compiler/build/phaseA/pyret.jarr" ] || {
+  printf '%s\n' "Install pyret-npm@0.1.30 or set PYRET_NPM_DIR." >&2
+  exit 2
+}
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
+cd "$root"
+# The published CLI uses a local socket server. Batch mode also works on
+# runners that restrict listening sockets.
+node "$compiler/build/phaseA/pyret.jarr" \
+  --run "$root/$program" \
+  --builtin-arr-dir "$compiler/src/arr/trove" \
+  --builtin-js-dir "$compiler/src/js/trove" \
+  --compiled-dir "$scratch/compiled" \
+  --outfile "$scratch/program.jarr" \
+  -type-check --checks all -no-display-progress >"$scratch/verification.log" 2>&1 || {
+    cat "$scratch/verification.log" >&2
+    exit 1
+  }
+cat "$scratch/verification.log"
+grep -Fq "Looks shipshape, all $count tests passed, mate!" "$scratch/verification.log"
