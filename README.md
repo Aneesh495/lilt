@@ -22,3 +22,8 @@ so the compiler does not need a background socket.
 
 See [the design](DESIGN.md) for interval boundaries, the objective, and
 the next implementation slices.
+
+Run the gap solver comparison suite with `sh tools/verify-gaps.sh`. It
+compares the result against the exhaustive planner on 840 small fixtures,
+including touching and overlapping reservations, exact fits, and windows
+with no capacity.
