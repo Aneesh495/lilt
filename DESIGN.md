@@ -31,3 +31,17 @@ the exhaustive solver's objective and tie rule.
 The exhaustive solver remains an independent oracle for the gap algorithm.
 Both share only the validation of input values. The deterministic comparison
 covers 12 sets of blocks, seven durations, and ten preferred minutes per set.
+
+## Choosing a replacement room
+
+The single-event allocator first validates the meeting and the complete room
+catalogue. Room IDs identify physical rooms and must be unique. Capacity and
+all required equipment are hard constraints. Equipment names compare exactly;
+the allocator does not infer that two names are synonyms.
+
+Each compatible room delegates time selection to the gap solver. The
+allocator compares its best start against the best starts in the other rooms
+using `(|start - preferred|, start, room ID)`. A lexicographic comparison
+makes the result independent of catalogue order. An invalid input is distinct
+from a valid catalogue in which no compatible room has a complete opening.
+The allocator does not move existing reservations or book a room externally.

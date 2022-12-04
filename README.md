@@ -27,3 +27,7 @@ Run the gap solver comparison suite with `sh tools/verify-gaps.sh`. It
 compares the result against the exhaustive planner on 840 small fixtures,
 including touching and overlapping reservations, exact fits, and windows
 with no capacity.
+
+To try the multiple-room scenario, run `sh tools/verify-rooms.sh`. Lilt
+chooses Alder at 10:05: Oak is too small, Birch lacks a projector, and
+Maple opens later. Existing bookings stay fixed.
