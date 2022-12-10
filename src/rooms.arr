@@ -20,15 +20,37 @@ data Allocation:
   | invalid-plan(reason :: String)
 end
 
+data Assessment:
+  | incompatible(room-id :: String, missing-seats :: Number, missing-equipment :: List<String>)
+  | no-opening(room-id :: String)
+  | offered(room-id :: String, start :: Number, shift :: Number)
+end
+
+data Decision:
+  | decision(allocation :: Allocation, assessments :: List<Assessment>)
+end
+
 fun positive-integer(value :: Number) -> Boolean:
   num-is-integer(value) and (value > 0)
 end
 
-fun equipment-matches(required :: List<String>, provided :: List<String>) -> Boolean:
-  cases (List) required:
-    | empty => true
-    | link(feature, rest) => provided.member(feature) and equipment-matches(rest, provided)
+fun unique-sorted(words :: List<String>, seen :: List<String>) -> List<String>:
+  cases (List) words:
+    | empty => seen.reverse()
+    | link(word, rest) =>
+      cases (List) seen:
+        | empty => unique-sorted(rest, link(word, seen))
+        | link(previous, earlier) =>
+          if previous == word: unique-sorted(rest, seen)
+          else: unique-sorted(rest, link(word, seen))
+          end
+      end
   end
+end
+
+fun missing-features(required :: List<String>, provided :: List<String>) -> List<String>:
+  missing = required.filter(lam(feature): not(provided.member(feature)) end)
+  unique-sorted(missing.sort(), empty)
 end
 
 # Duplicate IDs cannot be ranked meaningfully because returned allocations
@@ -66,32 +88,49 @@ fun keep-better(room-id :: String, start :: Number, preferred :: Number,
   end
 end
 
-fun search(need :: Meeting, rooms :: List<Room>, best :: Allocation) -> Allocation:
+# Build the trace in the same pass that ranks feasible offers. Invalid
+# input never produces a partial trace that looks like a valid decision.
+fun search(need :: Meeting, rooms :: List<Room>, best :: Allocation,
+    reversed :: List<Assessment>) -> Decision:
   cases (List) rooms:
-    | empty => best
+    | empty => decision(best, reversed.reverse())
     | link(current, rest) =>
-      if (current.seats >= need.attendees) and equipment-matches(need.equipment, current.equipment):
+      short-by = num-max(0, need.attendees - current.seats)
+      missing = missing-features(need.equipment, current.equipment)
+      if (short-by > 0) or not(is-empty(missing)):
+        search(need, rest, best, link(incompatible(current.id, short-by, missing), reversed))
+      else:
         candidate = gaps.propose-fast(need.window, need.duration, need.preferred, current.blocked)
         cases (repair.Repair) candidate:
-          | placed(start) => search(need, rest, keep-better(current.id, start, need.preferred, best))
-          | no-capacity => search(need, rest, best)
-          | invalid-input(reason) => invalid-plan(reason)
+          | placed(start) =>
+            better = keep-better(current.id, start, need.preferred, best)
+            assessment = offered(current.id, start, num-abs(start - need.preferred))
+            search(need, rest, better, link(assessment, reversed))
+          | no-capacity => search(need, rest, best, link(no-opening(current.id), reversed))
+          | invalid-input(reason) => decision(invalid-plan(reason), empty)
         end
-      else: search(need, rest, best)
       end
   end
 end
 
-fun allocate(need :: Meeting, rooms :: List<Room>) -> Allocation:
-  if not(positive-integer(need.attendees)): invalid-plan("attendees must be a positive whole number")
+fun explain(need :: Meeting, rooms :: List<Room>) -> Decision:
+  if not(positive-integer(need.attendees)):
+    decision(invalid-plan("attendees must be a positive whole number"), empty)
   else:
     cases (Option) repair.input-error(need.window, need.duration, need.preferred, empty):
-      | some(reason) => invalid-plan(reason)
+      | some(reason) => decision(invalid-plan(reason), empty)
       | none =>
         cases (Option) catalog-error(rooms, empty):
-          | some(reason) => invalid-plan(reason)
-          | none => search(need, rooms, no-compatible-slot)
+          | some(reason) => decision(invalid-plan(reason), empty)
+          | none =>
+            by-id = rooms.sort-by(lam(a :: Room, b :: Room): a.id < b.id end,
+              lam(a :: Room, b :: Room): a.id == b.id end)
+            search(need, by-id, no-compatible-slot, empty)
         end
     end
   end
+end
+
+fun allocate(need :: Meeting, rooms :: List<Room>) -> Allocation:
+  explain(need, rooms).allocation
 end
