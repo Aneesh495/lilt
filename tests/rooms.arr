@@ -24,3 +24,26 @@ check "compatibility, catalogue errors, and stable allocation":
     [list: repair.span(30, 30)])]) is rooms.invalid-plan("invalid reservation: Broken")
   rooms.allocate(need, [list:]) is rooms.no-compatible-slot
 end
+
+trace-need = rooms.meeting(day, 10, 30, 24, [list: "screen", "projector", "screen"])
+trace-rooms = [list:
+  rooms.venue("Zulu", 40, [list: "screen", "projector"], [list: repair.span(25, 40)]),
+  rooms.venue("Lobby", 10, [list:], [list:]),
+  rooms.venue("Booked", 40, [list: "screen", "projector"], [list: day]),
+  rooms.venue("Atlas", 24, [list: "screen", "projector"], [list:])]
+trace = rooms.explain(trace-need, trace-rooms)
+expected = [list:
+  rooms.offered("Atlas", 30, 0),
+  rooms.no-opening("Booked"),
+  rooms.incompatible("Lobby", 14, [list: "projector", "screen"]),
+  rooms.offered("Zulu", 40, 10)]
+
+check "complete and canonical decision trace":
+  trace.allocation is rooms.assigned("Atlas", 30)
+  trace.assessments is expected
+  rooms.explain(trace-need, trace-rooms.reverse()) is trace
+  rooms.allocate(trace-need, trace-rooms) is trace.allocation
+  rooms.explain(trace-need, [list: amber, amber]) is
+    rooms.decision(rooms.invalid-plan("duplicate room ID: Amber"), [list:])
+  rooms.explain(trace-need, [list:]) is rooms.decision(rooms.no-compatible-slot, [list:])
+end
