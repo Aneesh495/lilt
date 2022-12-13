@@ -31,3 +31,6 @@ with no capacity.
 To try the multiple-room scenario, run `sh tools/verify-rooms.sh`. Lilt
 chooses Alder at 10:05: Oak is too small, Birch lacks a projector, and
 Maple opens later. Existing bookings stay fixed.
+
+The multiple-room example also prints why rooms were ruled out and the
+best start and shift offered by each feasible room.

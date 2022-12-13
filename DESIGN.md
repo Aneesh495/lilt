@@ -45,3 +45,15 @@ using `(|start - preferred|, start, room ID)`. A lexicographic comparison
 makes the result independent of catalogue order. An invalid input is distinct
 from a valid catalogue in which no compatible room has a complete opening.
 The allocator does not move existing reservations or book a room externally.
+
+## Explaining a decision
+
+The allocator emits one typed assessment for each validated room. It records
+both a seat shortfall and the distinct missing equipment, a compatible room
+without a full opening, or a concrete offer with its start and absolute shift.
+The same pass selects the winner, so there is no second ranking implementation
+to drift from the trace. Assessment output is ordered by room ID and missing
+equipment by name, even when the input catalogue is reordered. Invalid plans
+return an error with an empty trace rather than plausible-looking partial
+evidence. The plain-text renderer consumes that typed trace without recomputing
+availability or constraints.
