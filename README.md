@@ -34,3 +34,11 @@ Maple opens later. Existing bookings stay fixed.
 
 The multiple-room example also prints why rooms were ruled out and the
 best start and shift offered by each feasible room.
+
+## Schedule input
+
+`examples/venue-change.json` is the same workshop as a versioned data
+file. Run `sh tools/verify-input.sh` to type-check the loader, load that
+file from disk, and exercise both valid and rejected inputs. File input
+is currently exposed through `src/input.arr`; there is no command-line
+interface yet.

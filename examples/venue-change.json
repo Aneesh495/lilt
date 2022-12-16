@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "meeting": {
+    "window": { "start": 60, "stop": 120 },
+    "duration": 30,
+    "preferred": 60,
+    "attendees": 24,
+    "equipment": ["projector"]
+  },
+  "rooms": [
+    {
+      "id": "Maple", "seats": 40, "equipment": ["projector"],
+      "blocked": [{ "start": 60, "stop": 80 }]
+    },
+    {
+      "id": "Oak", "seats": 18, "equipment": ["projector"],
+      "blocked": []
+    },
+    {
+      "id": "Alder", "seats": 24, "equipment": ["projector"],
+      "blocked": [{ "start": 45, "stop": 65 }, { "start": 95, "stop": 120 }]
+    },
+    {
+      "id": "Birch", "seats": 32, "equipment": ["whiteboard"],
+      "blocked": []
+    }
+  ]
+}
