@@ -57,3 +57,22 @@ equipment by name, even when the input catalogue is reordered. Invalid plans
 return an error with an empty trace rather than plausible-looking partial
 evidence. The plain-text renderer consumes that typed trace without recomputing
 availability or constraints.
+
+## Schedule input version 1
+
+The outer JSON object requires an integer `version` of 1, a `meeting`
+object, and a `rooms` array. The meeting supplies a `window` with
+`start` and `stop`, a `duration`, a `preferred` start, an `attendees`
+count, and an `equipment` array. Each room supplies an `id`, `seats`,
+`equipment`, and a `blocked` array of intervals with `start` and
+`stop`. Arrays may be empty. Unrecognized fields are not used. Times are
+offsets in minutes from a shared base, not timestamps or local clock times.
+
+Required field names, JSON types, and numeric bounds are checked before a
+plan reaches the solver. Numbers must be whole after JSON parsing and lie
+between -2147483647 and 2147483647 inclusive. Field errors name the value's
+path and use zero-based array indexes. Room IDs and equipment names are
+nonempty strings. Rules about positive capacity, interval ordering, and
+unique room IDs stay in the domain validator, so Pyret callers and file
+callers share the same rules. A read failure, malformed JSON, invalid
+plan, and a legitimate lack of capacity remain distinct outcomes.

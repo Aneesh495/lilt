@@ -1,0 +1,161 @@
+provide: parse-plan, load-plan, plan, is-plan end
+provide-types *
+
+import either as E
+import filelib as files
+import json as json
+import json-structs as J
+import string-dict as SD
+import file("repair.arr") as repair
+import file("rooms.arr") as rooms
+
+# The wire format stays at this boundary. The solver only sees domain values.
+data Plan:
+  | plan(meeting :: rooms.Meeting, catalogue :: List<rooms.Room>)
+end
+
+type JsonFields = SD.StringDict<J.JSON>
+type Result<a> = E.Either<String, a>
+
+fun bind<a, b>(value :: Result<a>, next :: (a -> Result<b>)) -> Result<b>:
+  cases (E.Either) value:
+    | left(problem) => E.left(problem)
+    | right(parsed) => next(parsed)
+  end
+end
+
+fun object(value :: J.JSON, path :: String) -> Result<JsonFields>:
+  cases (J.JSON) value:
+    | j-obj(fields) => E.right(fields)
+    | else => E.left(path + " must be an object")
+  end
+end
+
+fun whole(value :: J.JSON, path :: String) -> Result<Number>:
+  cases (J.JSON) value:
+    | j-num(n) =>
+      if num-is-integer(n) and (num-abs(n) <= 2147483647): E.right(n)
+      else: E.left(path + " must be a bounded whole number")
+      end
+    | else => E.left(path + " must be a bounded whole number")
+  end
+end
+
+fun word(value :: J.JSON, path :: String) -> Result<String>:
+  cases (J.JSON) value:
+    | j-str(s) =>
+      if string-length(s) > 0: E.right(s)
+      else: E.left(path + " must not be empty")
+      end
+    | else => E.left(path + " must be a string")
+  end
+end
+
+fun sequence<a>(values :: List<J.JSON>, path :: String, index :: Number,
+    decode :: (J.JSON, String -> Result<a>), reversed :: List<a>) -> Result<List<a>>:
+  cases (List) values:
+    | empty => E.right(reversed.reverse())
+    | link(value, rest) =>
+      item-path = path + "[" + num-to-string(index) + "]"
+      bind(decode(value, item-path),
+        lam(parsed): sequence(rest, path, index + 1, decode, link(parsed, reversed)) end)
+  end
+end
+
+fun decode-array<a>(value :: J.JSON, path :: String, decode :: (J.JSON, String -> Result<a>))
+    -> Result<List<a>>:
+  cases (J.JSON) value:
+    | j-arr(values) => sequence(values, path, 0, decode, empty)
+    | else => E.left(path + " must be an array")
+  end
+end
+
+fun field<a>(obj :: JsonFields, key :: String, path :: String,
+    decode :: (J.JSON, String -> Result<a>)) -> Result<a>:
+  child = path + "." + key
+  cases (Option) obj.get(key):
+    | none => E.left(child + " is required")
+    | some(value) => decode(value, child)
+  end
+end
+
+fun words(value :: J.JSON, path :: String) -> Result<List<String>>:
+  decode-array(value, path, word)
+end
+
+fun interval(value :: J.JSON, path :: String) -> Result<repair.Interval>:
+  bind(object(value, path), lam(obj):
+      bind(field(obj, "start", path, whole), lam(start):
+          bind(field(obj, "stop", path, whole), lam(stop):
+              E.right(repair.span(start, stop))
+            end)
+        end)
+    end)
+end
+
+fun intervals(value :: J.JSON, path :: String) -> Result<List<repair.Interval>>:
+  decode-array(value, path, interval)
+end
+
+fun meeting(value :: J.JSON, path :: String) -> Result<rooms.Meeting>:
+  bind(object(value, path), lam(obj):
+      bind(field(obj, "window", path, interval), lam(window):
+          bind(field(obj, "duration", path, whole), lam(duration):
+              bind(field(obj, "preferred", path, whole), lam(preferred):
+                  bind(field(obj, "attendees", path, whole), lam(attendees):
+                      bind(field(obj, "equipment", path, words), lam(equipment):
+                          E.right(rooms.meeting(window, duration, preferred, attendees, equipment))
+                        end)
+                    end)
+                end)
+            end)
+        end)
+    end)
+end
+
+fun room(value :: J.JSON, path :: String) -> Result<rooms.Room>:
+  bind(object(value, path), lam(obj):
+      bind(field(obj, "id", path, word), lam(id):
+          bind(field(obj, "seats", path, whole), lam(seats):
+              bind(field(obj, "equipment", path, words), lam(equipment):
+                  bind(field(obj, "blocked", path, intervals), lam(blocked):
+                      E.right(rooms.venue(id, seats, equipment, blocked))
+                    end)
+                end)
+            end)
+        end)
+    end)
+end
+
+fun catalogue(value :: J.JSON, path :: String) -> Result<List<rooms.Room>>:
+  decode-array(value, path, room)
+end
+
+fun decode-plan(value :: J.JSON) -> Result<Plan>:
+  bind(object(value, "$"), lam(obj):
+      bind(field(obj, "version", "$", whole), lam(version):
+          if version == 1:
+            bind(field(obj, "meeting", "$", meeting), lam(need):
+                bind(field(obj, "rooms", "$", catalogue), lam(venues):
+                    E.right(plan(need, venues))
+                  end)
+              end)
+          else: E.left("unsupported schedule version: " + num-to-string(version))
+          end
+        end)
+    end)
+end
+
+fun parse-plan(text :: String) -> Result<Plan>:
+  cases (E.Either) run-task(lam(): json.read-json(text) end):
+    | left(value) => decode-plan(value)
+    | right(error) => E.left("invalid JSON")
+  end
+end
+
+fun load-plan(path :: String) -> Result<Plan>:
+  cases (E.Either) run-task(lam(): files.file-to-string(path) end):
+    | left(text) => parse-plan(text)
+    | right(error) => E.left("unable to read schedule: " + path)
+  end
+end
