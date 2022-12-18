@@ -17,14 +17,20 @@ cd "$root"
 # The published CLI uses a local socket server. Batch mode also works on
 # runners that restrict listening sockets.
 node "$compiler/build/phaseA/pyret.jarr" \
-  --run "$root/$program" \
+  --build-runnable "$root/$program" \
+  --standalone-file "$compiler/src/js/base/handalone.js" \
   --builtin-arr-dir "$compiler/src/arr/trove" \
   --builtin-js-dir "$compiler/src/js/trove" \
+  --builtin-js-dir "$root/runtime" \
   --compiled-dir "$scratch/compiled" \
   --outfile "$scratch/program.jarr" \
-  -type-check --checks all -no-display-progress >"$scratch/verification.log" 2>&1 || {
-    cat "$scratch/verification.log" >&2
+  -type-check --checks all -no-display-progress >"$scratch/build.log" 2>&1 || {
+    cat "$scratch/build.log" >&2
     exit 1
   }
+sh "$root/tools/run-cli.sh" "$scratch/program.jarr" >"$scratch/verification.log" 2>&1 || {
+  cat "$scratch/verification.log" >&2
+  exit 1
+}
 cat "$scratch/verification.log"
 grep -Fq "Looks shipshape, all $count tests passed, mate!" "$scratch/verification.log"

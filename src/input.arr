@@ -2,8 +2,7 @@ provide: parse-plan, load-plan, plan, is-plan end
 provide-types *
 
 import either as E
-import filelib as files
-import json as json
+import lilt-native as native
 import json-structs as J
 import string-dict as SD
 import file("repair.arr") as repair
@@ -146,15 +145,16 @@ fun decode-plan(value :: J.JSON) -> Result<Plan>:
     end)
 end
 
+
 fun parse-plan(text :: String) -> Result<Plan>:
-  cases (E.Either) run-task(lam(): json.read-json(text) end):
+  cases (E.Either) native.attempt(lam(): native.parse-json(text) end):
     | left(value) => decode-plan(value)
     | right(error) => E.left("invalid JSON")
   end
 end
 
 fun load-plan(path :: String) -> Result<Plan>:
-  cases (E.Either) run-task(lam(): files.file-to-string(path) end):
+  cases (E.Either) native.attempt(lam(): native.read-text(path) end):
     | left(text) => parse-plan(text)
     | right(error) => E.left("unable to read schedule: " + path)
   end
