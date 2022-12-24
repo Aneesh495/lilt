@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "meeting": {
+    "window": {"start": 0, "stop": 45},
+    "duration": 30,
+    "preferred": 0,
+    "attendees": 4,
+    "equipment": ["screen"]
+  },
+  "rooms": [
+    {
+      "id": "Iris", "seats": 8, "equipment": ["screen"],
+      "blocked": [{"start": 10, "stop": 35}]
+    }
+  ]
+}

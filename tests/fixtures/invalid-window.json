@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "meeting": {
+    "window": {"start": 60, "stop": 60},
+    "duration": 30,
+    "preferred": 60,
+    "attendees": 24,
+    "equipment": ["projector"]
+  },
+  "rooms": []
+}

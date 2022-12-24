@@ -76,3 +76,13 @@ nonempty strings. Rules about positive capacity, interval ordering, and
 unique room IDs stay in the domain validator, so Pyret callers and file
 callers share the same rules. A read failure, malformed JSON, invalid
 plan, and a legitimate lack of capacity remain distinct outcomes.
+
+## Command-line boundary
+
+The compiled entry point parses arguments and prints either the shared
+decision trace or user-facing diagnostics. It classifies invalid input
+separately from a valid schedule with no compatible opening. The CLI
+checks for a regular file before attempting to read, so a directory or
+named pipe does not reach the JSON reader. The small native adapter gives
+the pinned compiler typed signatures for its existing implementations;
+the argument handling, parsing and scheduling remain in Pyret.
