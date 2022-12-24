@@ -40,5 +40,26 @@ best start and shift offered by each feasible room.
 `examples/venue-change.json` is the same workshop as a versioned data
 file. Run `sh tools/verify-input.sh` to type-check the loader, load that
 file from disk, and exercise both valid and rejected inputs. File input
-is currently exposed through `src/input.arr`; there is no command-line
-interface yet.
+is exposed through both the CLI and the Pyret API in `src/input.arr`.
+
+## Run the CLI
+
+After installing the pinned compiler above, build once and pass a JSON file:
+
+```sh
+sh tools/build-cli.sh lilt.jarr
+sh tools/run-cli.sh lilt.jarr plan examples/venue-change.json
+```
+
+The CLI resolves the schedule relative to the directory where you invoke
+it, even if the compiled program is elsewhere. It accepts local regular
+files and never changes the file or makes a booking.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Assigned a room, or displayed help |
+| 2 | Invalid arguments, unreadable input, or invalid schedule (stderr) |
+| 3 | Valid schedule, but no compatible opening (stdout) |
+
+Use `sh tools/verify-cli.sh` to build the program and exercise actual file
+paths, exit codes and streams from a directory outside the checkout.
