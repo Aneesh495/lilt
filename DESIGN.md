@@ -86,3 +86,29 @@ checks for a regular file before attempting to read, so a directory or
 named pipe does not reach the JSON reader. The small native adapter gives
 the pinned compiler typed signatures for its existing implementations;
 the argument handling, parsing and scheduling remain in Pyret.
+
+## Joint repairs for multiple displaced requests
+
+The Pyret API `batch.plan(requests, catalogue, limit)` is a bounded exact
+reference solver. It validates both catalogues, enumerates all integral
+placements for each request after checking the room's capacity, equipment,
+and existing reservations, then considers both taking a placement and
+leaving the request unplaced. Two placements in the same room may share an
+endpoint but not a minute. Rooms are independent; this model does not yet
+include cross-room equipment, attendee or organiser conflicts.
+
+The objective is lexicographic: maximise the count placed; minimise total
+absolute minute movement among those placed; then take the first plan in
+canonical traversal order. Requests are traversed by ID, each request's
+placements by start minute and then room ID, and skipping comes last.
+Consequently permuting either input does not change a successful plan.
+Keeping every candidate matters: the earliest preferred room for a
+flexible meeting can be the only room available to the next meeting.
+
+Before search, the product of (eligible starts across rooms + 1 for skip)
+gives an upper bound on leaves. If it exceeds the caller's limit, the
+solver returns `search-limit`, without claiming infeasibility or
+optimality. Current bounds are eight requests, eight rooms and at most
+100,000 leaves. The solver may decline problems which a pruned solver
+could complete. The existing file and CLI entry points still accept
+only one request.
