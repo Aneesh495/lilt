@@ -14,7 +14,7 @@ sh tools/verify-workshop.sh
 ```
 
 The command type-checks the Pyret sources, runs the workshop example, and
-requires the expected result and nine passing checks. The expected move
+requires the expected result and its regression checks. The expected move
 is from 10:00 to 10:05. It needs no calendar service or credentials.
 If the compiler is installed outside the checkout, set `PYRET_NPM_DIR`
 to its package directory. The verification script uses batch compilation
@@ -63,3 +63,20 @@ files and never changes the file or makes a booking.
 
 Use `sh tools/verify-cli.sh` to build the program and exercise actual file
 paths, exit codes and streams from a directory outside the checkout.
+
+
+## Repair a batch of meetings
+
+```sh
+sh tools/run-cli.sh lilt.jarr plan-batch examples/joint-repair.json
+```
+
+Both requests ask for minutes 0 through 10. The projector meeting stays in
+Alpha and the flexible meeting goes to Beta. The exact solver places as
+many requests as possible, then minimizes total movement. A partial batch
+prints its assignments and unplaced requests and exits 3. If the search
+bound is too low to certify an optimum, the tool prints no plan and exits 4.
+
+`plan-batch` accepts version 2; `plan` still accepts version 1. Use
+`sh tools/verify-batch-cli.sh` to test the actual command and
+`sh tools/verify-batch.sh` to test the planner directly.

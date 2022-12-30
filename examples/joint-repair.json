@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "search_limit": 6,
+  "rooms": [
+    {"id":"Alpha","seats":20,"equipment":["projector"],"blocked":[]},
+    {"id":"Beta","seats":20,"equipment":[],"blocked":[]}
+  ],
+  "requests": [
+    {"id":"fixed","meeting":{"window":{"start":0,"stop":10},"duration":10,"preferred":0,"attendees":10,"equipment":["projector"]}},
+    {"id":"flexible","meeting":{"window":{"start":0,"stop":10},"duration":10,"preferred":0,"attendees":10,"equipment":[]}}
+  ]
+}

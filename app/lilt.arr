@@ -3,9 +3,10 @@ import either as E
 import lilt-native as native
 import file("../src/input.arr") as input
 import file("../src/rooms.arr") as rooms
+import file("../src/batch.arr") as batch
 import file("../src/report.arr") as report
 
-usage = "Usage: lilt plan SCHEDULE.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -20,30 +21,62 @@ end
 
 
 fun run-plan(path :: String) block:
+  cases (E.Either) input.load-plan(path):
+    | left(problem) => fail(problem)
+    | right(plan) =>
+      decision = rooms.explain(plan.meeting, plan.catalogue)
+      cases (rooms.Allocation) decision.allocation:
+        | assigned(room-id, start) => block:
+          print("Assigned: " + room-id + " at minute " + num-to-string(start) + "\n")
+          show-assessments(decision)
+          native.quit(0)
+        end
+        | no-compatible-slot => block:
+          print("No compatible room has a complete opening\n")
+          show-assessments(decision)
+          native.quit(3)
+        end
+        | invalid-plan(reason) => fail("invalid schedule: " + reason)
+      end
+  end
+end
+
+fun show-batch(plan :: batch.Plan) block:
+  cases (batch.Plan) plan:
+    | solved(placed, unplaced, shift) => block:
+      for each(item from placed):
+        print("Assigned " + to-repr(item.request-id) + ": " + to-repr(item.room-id) +
+          " [" + num-to-string(item.start) + ", " + num-to-string(item.stop) + ")\n")
+      end
+      for each(id from unplaced):
+        print("Unplaced: " + to-repr(id) + "\n")
+      end
+      print("Total shift: " + num-to-string(shift) + " minutes\n")
+      native.quit(if is-empty(unplaced): 0 else: 3 end)
+    end
+    | search-limit => block:
+      print-error("lilt: search limit exceeded; no optimal plan is certified\n")
+      native.quit(4)
+    end
+    | invalid-batch(reason) => fail("invalid schedule: " + reason)
+  end
+end
+
+fun run-batch(path :: String) block:
+  cases (E.Either) input.load-batch(path):
+    | left(problem) => fail(problem)
+    | right(plan) => show-batch(batch.plan(plan.requests, plan.catalogue, plan.search-limit))
+  end
+end
+
+fun run-file(command :: String, path :: String) block:
   is-regular = cases (E.Either) native.attempt(lam(): native.regular-file(path) end):
     | left(value) => value
     | right(error) => false
   end
   if not(is-regular): fail("not a readable regular file: " + path)
-  else:
-    cases (E.Either) input.load-plan(path):
-      | left(problem) => fail(problem)
-      | right(plan) =>
-        decision = rooms.explain(plan.meeting, plan.catalogue)
-        cases (rooms.Allocation) decision.allocation:
-          | assigned(room-id, start) => block:
-            print("Assigned: " + room-id + " at minute " + num-to-string(start) + "\n")
-            show-assessments(decision)
-            native.quit(0)
-          end
-          | no-compatible-slot => block:
-            print("No compatible room has a complete opening\n")
-            show-assessments(decision)
-            native.quit(3)
-          end
-          | invalid-plan(reason) => fail("invalid schedule: " + reason)
-        end
-    end
+  else if command == "plan": run-plan(path)
+  else: run-batch(path)
   end
 end
 
@@ -58,9 +91,9 @@ cases (List) args:
         print(usage + "\n")
         native.quit(0)
       end
-      | command == "plan" then:
+      | (command == "plan") or (command == "plan-batch") then:
         cases (List) rest:
-          | link(path, extra) => if is-empty(extra): run-plan(path) else: fail(usage) end
+          | link(path, extra) => if is-empty(extra): run-file(command, path) else: fail(usage) end
           | empty => fail(usage)
         end
       | otherwise: fail(usage)

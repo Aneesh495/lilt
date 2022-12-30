@@ -110,5 +110,24 @@ gives an upper bound on leaves. If it exceeds the caller's limit, the
 solver returns `search-limit`, without claiming infeasibility or
 optimality. Current bounds are eight requests, eight rooms and at most
 100,000 leaves. The solver may decline problems which a pruned solver
-could complete. The existing file and CLI entry points still accept
-only one request.
+could complete.
+
+
+## Batch schedule input version 2
+
+The `plan-batch` command accepts a JSON object with version 2, an integer
+`search_limit`, a `rooms` array using the version 1 room schema, and a
+`requests` array. Each request has an `id` and a nested `meeting` object
+with the same shape as the version 1 meeting. Type errors identify the
+nested path and request index. The solver validates duplicate identifiers,
+rooms, scheduling bounds, and the search limit before returning a result.
+Version 1 stays on `plan`; neither command guesses or silently coerces formats.
+
+The CLI emits assigned intervals in canonical request order, then unplaced
+request identifiers and the total absolute movement. Quoted identifiers
+keep embedded line breaks inside one record. Status 0 means all supplied
+requests were placed (including a valid empty batch), 2 means invalid
+input, 3 means a certified optimum left some requests unplaced, and
+4 means the conservative search limit prevented certification. Exit 4
+emits only a diagnostic on standard error, never a best-looking plan
+that downstream scripts could mistake for an optimum.
