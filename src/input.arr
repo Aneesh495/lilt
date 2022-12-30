@@ -1,4 +1,4 @@
-provide: parse-plan, load-plan, plan, is-plan end
+provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, batch-plan, is-batch-plan end
 provide-types *
 
 import either as E
@@ -7,10 +7,15 @@ import json-structs as J
 import string-dict as SD
 import file("repair.arr") as repair
 import file("rooms.arr") as rooms
+import file("batch.arr") as batch
 
 # The wire format stays at this boundary. The solver only sees domain values.
 data Plan:
   | plan(meeting :: rooms.Meeting, catalogue :: List<rooms.Room>)
+end
+
+data BatchPlan:
+  | batch-plan(requests :: List<batch.Request>, catalogue :: List<rooms.Room>, search-limit :: Number)
 end
 
 type JsonFields = SD.StringDict<J.JSON>
@@ -146,16 +151,64 @@ fun decode-plan(value :: J.JSON) -> Result<Plan>:
 end
 
 
-fun parse-plan(text :: String) -> Result<Plan>:
+
+fun request(value :: J.JSON, path :: String) -> Result<batch.Request>:
+  bind(object(value, path), lam(obj):
+      bind(field(obj, "id", path, word), lam(id):
+          bind(field(obj, "meeting", path, meeting), lam(need):
+              E.right(batch.request(id, need))
+            end)
+        end)
+    end)
+end
+
+fun requests(value :: J.JSON, path :: String) -> Result<List<batch.Request>>:
+  decode-array(value, path, request)
+end
+
+fun decode-batch(value :: J.JSON) -> Result<BatchPlan>:
+  bind(object(value, "$"), lam(obj):
+      bind(field(obj, "version", "$", whole), lam(version):
+          if version == 2:
+            bind(field(obj, "requests", "$", requests), lam(jobs):
+                bind(field(obj, "rooms", "$", catalogue), lam(venues):
+                    bind(field(obj, "search_limit", "$", whole), lam(limit):
+                        E.right(batch-plan(jobs, venues, limit))
+                      end)
+                  end)
+              end)
+          else: E.left("unsupported batch schedule version: " + num-to-string(version))
+          end
+        end)
+    end)
+end
+
+fun read-json(text :: String) -> Result<J.JSON>:
   cases (E.Either) native.attempt(lam(): native.parse-json(text) end):
-    | left(value) => decode-plan(value)
+    | left(value) => E.right(value)
     | right(error) => E.left("invalid JSON")
   end
 end
 
-fun load-plan(path :: String) -> Result<Plan>:
+fun read-schedule(path :: String) -> Result<String>:
   cases (E.Either) native.attempt(lam(): native.read-text(path) end):
-    | left(text) => parse-plan(text)
+    | left(text) => E.right(text)
     | right(error) => E.left("unable to read schedule: " + path)
   end
+end
+
+fun parse-plan(text :: String) -> Result<Plan>:
+  bind(read-json(text), decode-plan)
+end
+
+fun load-plan(path :: String) -> Result<Plan>:
+  bind(read-schedule(path), parse-plan)
+end
+
+fun parse-batch(text :: String) -> Result<BatchPlan>:
+  bind(read-json(text), decode-batch)
+end
+
+fun load-batch(path :: String) -> Result<BatchPlan>:
+  bind(read-schedule(path), parse-batch)
 end
