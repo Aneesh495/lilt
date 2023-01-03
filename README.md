@@ -80,3 +80,10 @@ bound is too low to certify an optimum, the tool prints no plan and exits 4.
 `plan-batch` accepts version 2; `plan` still accepts version 1. Use
 `sh tools/verify-batch-cli.sh` to test the actual command and
 `sh tools/verify-batch.sh` to test the planner directly.
+
+For Pyret callers, `batch.plan-pruned` is an opt-in exact planner that can
+prove some larger searches without visiting every branch. Its limit is
+measured in visited states, not the reference planner's estimate of
+possible leaves. The CLI still uses the reference. Run
+`sh tools/verify-batch-bounds.sh` to compare the entire returned plan
+against the reference on 500 generated schedules with both input orders.
