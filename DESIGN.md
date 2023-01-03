@@ -131,3 +131,23 @@ input, 3 means a certified optimum left some requests unplaced, and
 4 means the conservative search limit prevented certification. Exit 4
 emits only a diagnostic on standard error, never a best-looking plan
 that downstream scripts could mistake for an optimum.
+
+## Opt-in branch-and-bound planner
+
+`batch.plan-pruned(requests, catalogue, limit)` uses the same validation,
+placements, ordering and objective as the reference. It stops searching a
+subtree if its assigned count plus remaining requests is below the
+incumbent count, or if that sum only ties and the movement already paid
+is at least the incumbent movement. Unassigned future requests can never
+subtract movement. Because the traversal has not been reordered or
+seeded with an out-of-order incumbent, any later equal-score plan also
+loses the canonical tie.
+
+The limit here counts visited search states, including the root, leaves
+and pruned states. Enumerating placements and checking their collisions
+are outside that count, so the limit is not a time cap. Exhaustion
+returns `search-limit` even if a feasible incumbent was seen; the API
+never returns an uncertified result. Eight mostly interchangeable jobs
+have a worst-case leaf estimate of 9⁸, but the pruned planner certifies
+the canonical full assignment within 100 states. The version 2 CLI
+continues using the reference's leaf estimate, not the new node budget.

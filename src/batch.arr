@@ -118,7 +118,8 @@ fun explore(pending :: List<Choices>, current :: Best, incumbent :: Best) -> Bes
   end
 end
 
-fun plan(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
+fun plan-with(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number,
+    solve :: (List<Choices>, Number -> Plan)) -> Plan:
   if not(rooms.positive-integer(limit)) or (limit > 100000):
     invalid-batch("search limit must be between 1 and 100000")
   else if (requests.length() > 8) or (catalog.length() > 8):
@@ -133,12 +134,87 @@ fun plan(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number
             sorted = requests.sort-by(lam(a :: Request, b :: Request): a.id < b.id end,
               lam(a :: Request, b :: Request): a.id == b.id end)
             pending = sorted.map(lam(job :: Request): alternatives(job, catalog) end)
-            if within-limit(pending, 1, limit):
-              found = explore(pending, best(empty, empty, 0, 0), best(empty, empty, -1, 0))
-              solved(found.placed.reverse(), found.dropped.reverse(), found.shift)
-            else: search-limit
-            end
+            solve(pending, limit)
         end
     end
   end
+end
+
+fun empty-branch() -> Best:
+  best(empty, empty, 0, 0)
+end
+
+fun no-incumbent() -> Best:
+  best(empty, empty, -1, 0)
+end
+
+fun as-plan(found :: Best) -> Plan:
+  solved(found.placed.reverse(), found.dropped.reverse(), found.shift)
+end
+
+fun plan(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
+  plan-with(requests, catalog, limit, lam(pending :: List<Choices>, cap :: Number):
+    if within-limit(pending, 1, cap):
+      as-plan(explore(pending, empty-branch(), no-incumbent()))
+    else: search-limit
+    end
+  end)
+end
+
+data NodeResult:
+  | proof(last-best :: Best, fuel :: Number)
+  | exhausted
+end
+
+fun visit(pending :: List<Choices>, current :: Best, incoming :: NodeResult) -> NodeResult:
+  cases (NodeResult) incoming:
+    | exhausted => exhausted
+    | proof(incumbent, fuel) =>
+      upper-count = current.count + pending.length()
+      if fuel == 0: exhausted
+      # Movement only increases, and later equal-score plans cannot improve
+      # on the first canonical winner. Earlier branches always run first.
+      else if (upper-count < incumbent.count) or
+          ((upper-count == incumbent.count) and (current.shift >= incumbent.shift)):
+        proof(incumbent, fuel - 1)
+      else:
+        cases (List) pending:
+          | empty => proof(improve(current, incumbent), fuel - 1)
+          | link(job, rest) =>
+            slots = visit-options(job, job.options, rest, current, proof(incumbent, fuel - 1))
+            visit(rest, best(current.placed, link(job.id, current.dropped),
+              current.count, current.shift), slots)
+        end
+      end
+  end
+end
+
+fun visit-options(job :: Choices, options :: List<Placement>, rest :: List<Choices>,
+    current :: Best, incoming :: NodeResult) -> NodeResult:
+  cases (NodeResult) incoming:
+    | exhausted => exhausted
+    | proof(_, _) =>
+      cases (List) options:
+        | empty => incoming
+        | link(option, later) =>
+          if collides(option, current.placed):
+            visit-options(job, later, rest, current, incoming)
+          else:
+            next = visit(rest, best(link(option, current.placed), current.dropped,
+              current.count + 1, current.shift + num-abs(option.start - job.preferred)), incoming)
+            visit-options(job, later, rest, current, next)
+          end
+      end
+  end
+end
+
+# Node limit includes root, leaves and pruned states. Candidate enumeration
+# and collision checks are not counted. A partial proof never exposes a plan.
+fun plan-pruned(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
+  plan-with(requests, catalog, limit, lam(pending :: List<Choices>, cap :: Number):
+    cases (NodeResult) visit(pending, empty-branch(), proof(no-incumbent(), cap)):
+      | proof(found, _) => as-plan(found)
+      | exhausted => search-limit
+    end
+  end)
 end
