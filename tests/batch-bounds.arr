@@ -56,7 +56,7 @@ end
 first-job = job("A", 1, 1, 0, empty)
 check "validation precedes search":
   batch.plan-pruned(empty, empty, 0) is
-    batch.invalid-batch("search limit must be between 1 and 100000")
+    batch.invalid-batch("state limit must be between 1 and 100000")
   batch.plan-pruned(link(first-job, eight-jobs), eight-rooms, 100) is
     batch.invalid-batch("batch supports at most 8 requests and 8 rooms")
   batch.plan-pruned([list: first-job, first-job], eight-rooms, 100) is

@@ -81,9 +81,28 @@ bound is too low to certify an optimum, the tool prints no plan and exits 4.
 `sh tools/verify-batch-cli.sh` to test the actual command and
 `sh tools/verify-batch.sh` to test the planner directly.
 
-For Pyret callers, `batch.plan-pruned` is an opt-in exact planner that can
-prove some larger searches without visiting every branch. Its limit is
-measured in visited states, not the reference planner's estimate of
-possible leaves. The CLI still uses the reference. Run
-`sh tools/verify-batch-bounds.sh` to compare the entire returned plan
-against the reference on 500 generated schedules with both input orders.
+For a larger batch, opt in to the branch-and-bound planner:
+
+```sh
+sh tools/run-cli.sh lilt.jarr plan-batch-pruned examples/large-joint-repair.json
+```
+
+This version 3 example assigns eight simultaneous meetings to eight rooms
+within a budget of 100 visited states. The version 2 reference planner
+would decline the same problem because its conservative estimate exceeds
+100,000 potential leaves. To use the new planner with an existing batch,
+set `version` to 3 and replace `search_limit` with `state_limit` (an
+integer from 1 through 100,000). Do not copy a budget expecting the same
+meaning: version 2 counts estimated leaves, and version 3 counts visited
+states, including the root and pruned states. The state limit is not a
+wall-clock cap.
+
+Both batch commands return 0 for a complete plan, 3 for a proved partial
+plan, 4 when the optimum could not be certified within the budget (no
+plan on stdout), and 2 for invalid input. They use the same output and
+tie-breaking rules. Version 2 retains its original behavior.
+
+For Pyret callers, the API is `batch.plan-pruned`. Run
+`sh tools/verify-batch-pruned-cli.sh` for end-to-end CLI cases and
+`sh tools/verify-batch-bounds.sh` to compare full plans against the
+reference on 500 generated schedules in both input orders.

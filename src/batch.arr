@@ -119,9 +119,9 @@ fun explore(pending :: List<Choices>, current :: Best, incumbent :: Best) -> Bes
 end
 
 fun plan-with(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number,
-    solve :: (List<Choices>, Number -> Plan)) -> Plan:
+    limit-label :: String, solve :: (List<Choices>, Number -> Plan)) -> Plan:
   if not(rooms.positive-integer(limit)) or (limit > 100000):
-    invalid-batch("search limit must be between 1 and 100000")
+    invalid-batch(limit-label + " must be between 1 and 100000")
   else if (requests.length() > 8) or (catalog.length() > 8):
     invalid-batch("batch supports at most 8 requests and 8 rooms")
   else:
@@ -153,12 +153,13 @@ fun as-plan(found :: Best) -> Plan:
 end
 
 fun plan(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
-  plan-with(requests, catalog, limit, lam(pending :: List<Choices>, cap :: Number):
-    if within-limit(pending, 1, cap):
-      as-plan(explore(pending, empty-branch(), no-incumbent()))
-    else: search-limit
-    end
-  end)
+  plan-with(requests, catalog, limit, "search limit",
+    lam(pending :: List<Choices>, cap :: Number):
+      if within-limit(pending, 1, cap):
+        as-plan(explore(pending, empty-branch(), no-incumbent()))
+      else: search-limit
+      end
+    end)
 end
 
 data NodeResult:
@@ -211,10 +212,11 @@ end
 # Node limit includes root, leaves and pruned states. Candidate enumeration
 # and collision checks are not counted. A partial proof never exposes a plan.
 fun plan-pruned(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
-  plan-with(requests, catalog, limit, lam(pending :: List<Choices>, cap :: Number):
-    cases (NodeResult) visit(pending, empty-branch(), proof(no-incumbent(), cap)):
-      | proof(found, _) => as-plan(found)
-      | exhausted => search-limit
-    end
-  end)
+  plan-with(requests, catalog, limit, "state limit",
+    lam(pending :: List<Choices>, cap :: Number):
+      cases (NodeResult) visit(pending, empty-branch(), proof(no-incumbent(), cap)):
+        | proof(found, _) => as-plan(found)
+        | exhausted => search-limit
+      end
+    end)
 end

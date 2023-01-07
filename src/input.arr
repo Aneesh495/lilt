@@ -1,4 +1,5 @@
-provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, batch-plan, is-batch-plan end
+provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, parse-pruned-batch, load-pruned-batch,
+  batch-plan, is-batch-plan end
 provide-types *
 
 import either as E
@@ -14,6 +15,7 @@ data Plan:
   | plan(meeting :: rooms.Meeting, catalogue :: List<rooms.Room>)
 end
 
+# The decoded limit is used only by the planner selected for this wire version.
 data BatchPlan:
   | batch-plan(requests :: List<batch.Request>, catalogue :: List<rooms.Room>, search-limit :: Number)
 end
@@ -166,18 +168,19 @@ fun requests(value :: J.JSON, path :: String) -> Result<List<batch.Request>>:
   decode-array(value, path, request)
 end
 
-fun decode-batch(value :: J.JSON) -> Result<BatchPlan>:
+fun decode-batch(value :: J.JSON, expected :: Number, limit-field :: String,
+    version-label :: String) -> Result<BatchPlan>:
   bind(object(value, "$"), lam(obj):
       bind(field(obj, "version", "$", whole), lam(version):
-          if version == 2:
+          if version == expected:
             bind(field(obj, "requests", "$", requests), lam(jobs):
                 bind(field(obj, "rooms", "$", catalogue), lam(venues):
-                    bind(field(obj, "search_limit", "$", whole), lam(limit):
+                    bind(field(obj, limit-field, "$", whole), lam(limit):
                         E.right(batch-plan(jobs, venues, limit))
                       end)
                   end)
               end)
-          else: E.left("unsupported batch schedule version: " + num-to-string(version))
+          else: E.left("unsupported " + version-label + " schedule version: " + num-to-string(version))
           end
         end)
     end)
@@ -206,9 +209,18 @@ fun load-plan(path :: String) -> Result<Plan>:
 end
 
 fun parse-batch(text :: String) -> Result<BatchPlan>:
-  bind(read-json(text), decode-batch)
+  bind(read-json(text), lam(value): decode-batch(value, 2, "search_limit", "batch") end)
 end
 
 fun load-batch(path :: String) -> Result<BatchPlan>:
   bind(read-schedule(path), parse-batch)
+end
+
+
+fun parse-pruned-batch(text :: String) -> Result<BatchPlan>:
+  bind(read-json(text), lam(value): decode-batch(value, 3, "state_limit", "pruned batch") end)
+end
+
+fun load-pruned-batch(path :: String) -> Result<BatchPlan>:
+  bind(read-schedule(path), parse-pruned-batch)
 end
