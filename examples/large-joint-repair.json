@@ -1,0 +1,24 @@
+{
+  "version": 3,
+  "state_limit": 100,
+  "rooms": [
+    {"id": "H", "seats": 10, "equipment": [], "blocked": []},
+    {"id": "G", "seats": 10, "equipment": [], "blocked": []},
+    {"id": "F", "seats": 10, "equipment": [], "blocked": []},
+    {"id": "E", "seats": 10, "equipment": [], "blocked": []},
+    {"id": "D", "seats": 10, "equipment": [], "blocked": []},
+    {"id": "C", "seats": 10, "equipment": [], "blocked": []},
+    {"id": "B", "seats": 10, "equipment": [], "blocked": []},
+    {"id": "A", "seats": 10, "equipment": [], "blocked": []}
+  ],
+  "requests": [
+    {"id": "H", "meeting": {"window": {"start": 0, "stop": 1}, "duration": 1, "preferred": 0, "attendees": 10, "equipment": []}},
+    {"id": "G", "meeting": {"window": {"start": 0, "stop": 1}, "duration": 1, "preferred": 0, "attendees": 10, "equipment": []}},
+    {"id": "F", "meeting": {"window": {"start": 0, "stop": 1}, "duration": 1, "preferred": 0, "attendees": 10, "equipment": []}},
+    {"id": "E", "meeting": {"window": {"start": 0, "stop": 1}, "duration": 1, "preferred": 0, "attendees": 10, "equipment": []}},
+    {"id": "D", "meeting": {"window": {"start": 0, "stop": 1}, "duration": 1, "preferred": 0, "attendees": 10, "equipment": []}},
+    {"id": "C", "meeting": {"window": {"start": 0, "stop": 1}, "duration": 1, "preferred": 0, "attendees": 10, "equipment": []}},
+    {"id": "B", "meeting": {"window": {"start": 0, "stop": 1}, "duration": 1, "preferred": 0, "attendees": 10, "equipment": []}},
+    {"id": "A", "meeting": {"window": {"start": 0, "stop": 1}, "duration": 1, "preferred": 0, "attendees": 10, "equipment": []}}
+  ]
+}

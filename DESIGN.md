@@ -149,5 +149,13 @@ are outside that count, so the limit is not a time cap. Exhaustion
 returns `search-limit` even if a feasible incumbent was seen; the API
 never returns an uncertified result. Eight mostly interchangeable jobs
 have a worst-case leaf estimate of 9⁸, but the pruned planner certifies
-the canonical full assignment within 100 states. The version 2 CLI
-continues using the reference's leaf estimate, not the new node budget.
+the canonical full assignment within 100 states.
+
+The CLI keeps these budgets in separate wire formats so that old inputs
+cannot be silently reinterpreted. `plan-batch` requires version 2 and
+`search_limit`, while `plan-batch-pruned` requires version 3 and
+`state_limit`. The decoders share the room/request schema and the
+scheduling constraints. Both commands share output and exit codes; the
+diagnostic distinguishes reference search-limit refusal from state-limit
+exhaustion. The version 3 CLI discards the incumbent on exhaustion, even
+if the search found a full assignment but has not certified it.
