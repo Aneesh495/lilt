@@ -106,3 +106,10 @@ For Pyret callers, the API is `batch.plan-pruned`. Run
 `sh tools/verify-batch-pruned-cli.sh` for end-to-end CLI cases and
 `sh tools/verify-batch-bounds.sh` to compare full plans against the
 reference on 500 generated schedules in both input orders.
+
+Pyret callers can use `batch.plan-pruned-report` to see visited and
+pruned state counts. A certified result includes the plan. An exhausted
+result includes only the counts, and validation errors include neither.
+The bundled eight-room example certifies in 45 visited states, of which
+36 are pruned. Run `sh tools/verify-search-effort.sh` to check those
+counts and the exact budget boundary. The CLI output is unchanged.
