@@ -159,3 +159,21 @@ scheduling constraints. Both commands share output and exit codes; the
 diagnostic distinguishes reference search-limit refusal from state-limit
 exhaustion. The version 3 CLI discards the incumbent on exhaustion, even
 if the search found a full assignment but has not certified it.
+
+### Measuring certification effort
+
+`batch.plan-pruned-report` returns one of three results: `certified`
+with the plan and measured effort, `uncertified` with effort only, or
+`rejected` with a validation error and no counters. For a certified
+search, the visited count is the initial budget minus the remaining
+fuel. On exhaustion the visited count equals the budget; the first
+state that cannot be entered is not counted. The budget can be exactly
+used up without exhaustion if no other state needs to be visited.
+
+The pruned count is a subset of visited states: one per node rejected by
+the objective bound, not the number of descendants it avoids. Room
+candidate generation and rejecting collisions do not increase either
+counter. On the bundled eight-room example, the canonical walk enters
+45 states and rejects 36 by the bound; a budget of 44 is uncertified.
+The legacy Pyret API and text CLI discard the counters and otherwise
+return the same outcomes as before.

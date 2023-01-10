@@ -118,26 +118,24 @@ fun explore(pending :: List<Choices>, current :: Best, incumbent :: Best) -> Bes
   end
 end
 
-fun plan-with(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number,
-    limit-label :: String, solve :: (List<Choices>, Number -> Plan)) -> Plan:
+fun batch-error(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number,
+    limit-label :: String) -> Option<String>:
   if not(rooms.positive-integer(limit)) or (limit > 100000):
-    invalid-batch(limit-label + " must be between 1 and 100000")
+    some(limit-label + " must be between 1 and 100000")
   else if (requests.length() > 8) or (catalog.length() > 8):
-    invalid-batch("batch supports at most 8 requests and 8 rooms")
+    some("batch supports at most 8 requests and 8 rooms")
   else:
     cases (Option) request-error(requests, empty):
-      | some(reason) => invalid-batch(reason)
-      | none =>
-        cases (Option) rooms.catalog-error(catalog, empty):
-          | some(reason) => invalid-batch(reason)
-          | none =>
-            sorted = requests.sort-by(lam(a :: Request, b :: Request): a.id < b.id end,
-              lam(a :: Request, b :: Request): a.id == b.id end)
-            pending = sorted.map(lam(job :: Request): alternatives(job, catalog) end)
-            solve(pending, limit)
-        end
+      | some(reason) => some(reason)
+      | none => rooms.catalog-error(catalog, empty)
     end
   end
+end
+
+fun ordered-choices(requests :: List<Request>, catalog :: List<rooms.Room>) -> List<Choices>:
+  sorted = requests.sort-by(lam(a :: Request, b :: Request): a.id < b.id end,
+    lam(a :: Request, b :: Request): a.id == b.id end)
+  sorted.map(lam(job :: Request): alternatives(job, catalog) end)
 end
 
 fun empty-branch() -> Best:
@@ -153,36 +151,49 @@ fun as-plan(found :: Best) -> Plan:
 end
 
 fun plan(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
-  plan-with(requests, catalog, limit, "search limit",
-    lam(pending :: List<Choices>, cap :: Number):
-      if within-limit(pending, 1, cap):
+  cases (Option) batch-error(requests, catalog, limit, "search limit"):
+    | some(reason) => invalid-batch(reason)
+    | none =>
+      pending = ordered-choices(requests, catalog)
+      if within-limit(pending, 1, limit):
         as-plan(explore(pending, empty-branch(), no-incumbent()))
       else: search-limit
       end
-    end)
+  end
+end
+
+data SearchEffort:
+  | search-effort(visited :: Number, pruned :: Number)
+end
+
+data SearchReport:
+  | certified(result :: Plan, effort :: SearchEffort)
+  | uncertified(effort :: SearchEffort)
+  | rejected(reason :: String)
 end
 
 data NodeResult:
-  | proof(last-best :: Best, fuel :: Number)
-  | exhausted
+  | proof(last-best :: Best, fuel :: Number, pruned :: Number)
+  | exhausted(pruned :: Number)
 end
 
 fun visit(pending :: List<Choices>, current :: Best, incoming :: NodeResult) -> NodeResult:
   cases (NodeResult) incoming:
-    | exhausted => exhausted
-    | proof(incumbent, fuel) =>
+    | exhausted(_) => incoming
+    | proof(incumbent, fuel, pruned) =>
       upper-count = current.count + pending.length()
-      if fuel == 0: exhausted
+      if fuel == 0: exhausted(pruned)
       # Movement only increases, and later equal-score plans cannot improve
       # on the first canonical winner. Earlier branches always run first.
       else if (upper-count < incumbent.count) or
           ((upper-count == incumbent.count) and (current.shift >= incumbent.shift)):
-        proof(incumbent, fuel - 1)
+        proof(incumbent, fuel - 1, pruned + 1)
       else:
         cases (List) pending:
-          | empty => proof(improve(current, incumbent), fuel - 1)
+          | empty => proof(improve(current, incumbent), fuel - 1, pruned)
           | link(job, rest) =>
-            slots = visit-options(job, job.options, rest, current, proof(incumbent, fuel - 1))
+            slots = visit-options(job, job.options, rest, current,
+              proof(incumbent, fuel - 1, pruned))
             visit(rest, best(current.placed, link(job.id, current.dropped),
               current.count, current.shift), slots)
         end
@@ -193,8 +204,8 @@ end
 fun visit-options(job :: Choices, options :: List<Placement>, rest :: List<Choices>,
     current :: Best, incoming :: NodeResult) -> NodeResult:
   cases (NodeResult) incoming:
-    | exhausted => exhausted
-    | proof(_, _) =>
+    | exhausted(_) => incoming
+    | proof(_, _, _) =>
       cases (List) options:
         | empty => incoming
         | link(option, later) =>
@@ -211,12 +222,24 @@ end
 
 # Node limit includes root, leaves and pruned states. Candidate enumeration
 # and collision checks are not counted. A partial proof never exposes a plan.
-fun plan-pruned(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
-  plan-with(requests, catalog, limit, "state limit",
-    lam(pending :: List<Choices>, cap :: Number):
-      cases (NodeResult) visit(pending, empty-branch(), proof(no-incumbent(), cap)):
-        | proof(found, _) => as-plan(found)
-        | exhausted => search-limit
+fun plan-pruned-report(requests :: List<Request>, catalog :: List<rooms.Room>,
+    limit :: Number) -> SearchReport:
+  cases (Option) batch-error(requests, catalog, limit, "state limit"):
+    | some(reason) => rejected(reason)
+    | none =>
+      pending = ordered-choices(requests, catalog)
+      cases (NodeResult) visit(pending, empty-branch(), proof(no-incumbent(), limit, 0)):
+        | proof(found, remaining, pruned) =>
+          certified(as-plan(found), search-effort(limit - remaining, pruned))
+        | exhausted(pruned) => uncertified(search-effort(limit, pruned))
       end
-    end)
+  end
+end
+
+fun plan-pruned(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
+  cases (SearchReport) plan-pruned-report(requests, catalog, limit):
+    | certified(result, _) => result
+    | uncertified(_) => search-limit
+    | rejected(reason) => invalid-batch(reason)
+  end
 end
