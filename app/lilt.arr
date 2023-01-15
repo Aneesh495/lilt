@@ -4,9 +4,10 @@ import lilt-native as native
 import file("../src/input.arr") as input
 import file("../src/rooms.arr") as rooms
 import file("../src/batch.arr") as batch
+import file("../src/batch-json.arr") as batch-json
 import file("../src/report.arr") as report
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -78,15 +79,59 @@ fun run-pruned-batch(path :: String) block:
   end
 end
 
-fun run-file(command :: String, path :: String) block:
-  is-regular = cases (E.Either) native.attempt(lam(): native.regular-file(path) end):
+fun regular-path(path :: String) -> Boolean:
+  cases (E.Either) native.attempt(lam(): native.regular-file(path) end):
     | left(value) => value
     | right(error) => false
   end
-  if not(is-regular): fail("not a readable regular file: " + path)
+end
+
+fun regular-path-error(path :: String) -> String:
+  "not a readable regular file: " + path
+end
+
+fun show-json(result :: batch-json.JsonReport) block:
+  if (result.code == 2) or (result.code == 4):
+    print-error(result.text + "\n")
+  else:
+    print(result.text + "\n")
+  end
+  native.quit(result.code)
+end
+
+fun run-json-batch(path :: String) block:
+  if not(regular-path(path)):
+    show-json(batch-json.rejected(regular-path-error(path)))
+  else:
+    cases (E.Either) input.load-pruned-batch(path):
+      | left(problem) => show-json(batch-json.rejected(problem))
+      | right(plan) =>
+        show-json(batch-json.encode(batch.plan-pruned-report(plan.requests, plan.catalogue,
+          plan.search-limit)))
+    end
+  end
+end
+
+fun run-file(command :: String, path :: String) block:
+  if not(regular-path(path)): fail(regular-path-error(path))
   else if command == "plan": run-plan(path)
   else if command == "plan-batch": run-batch(path)
   else: run-pruned-batch(path)
+  end
+end
+
+fun run-arguments(command :: String, rest :: List<String>) block:
+  cases (List) rest:
+    | empty => fail(usage)
+    | link(first, extra) =>
+      if (command == "plan-batch-pruned") and (first == "--json"):
+        cases (List) extra:
+          | link(path, tail) => if is-empty(tail): run-json-batch(path) else: fail(usage) end
+          | empty => fail(usage)
+        end
+      else if is-empty(extra): run-file(command, first)
+      else: fail(usage)
+      end
   end
 end
 
@@ -102,10 +147,7 @@ cases (List) args:
         native.quit(0)
       end
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") then:
-        cases (List) rest:
-          | link(path, extra) => if is-empty(extra): run-file(command, path) else: fail(usage) end
-          | empty => fail(usage)
-        end
+        run-arguments(command, rest)
       | otherwise: fail(usage)
     end
   | empty => fail(usage)

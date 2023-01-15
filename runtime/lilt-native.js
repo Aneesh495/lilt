@@ -19,6 +19,7 @@
       }],
       "regular-file": ["arrow", ["String"], "Boolean"],
       "quit": ["arrow", ["Number"], "tbot"],
+      "json-quote": ["arrow", ["String"], "String"],
       "read-text": ["arrow", ["String"], "String"]
     }
   },
@@ -31,6 +32,11 @@
     return runtime.makeModuleReturn({
       "attempt": runtime.makeFunction(runtime.execThunk, "attempt"),
       "quit": runtime.getField(runtime.getField(system, "values"), "exit-quiet"),
+      "json-quote": runtime.makeFunction(function(value) {
+        runtime.checkArity(1, arguments, false);
+        runtime.checkString(value);
+        return runtime.makeString(JSON.stringify(value));
+      }, "json-quote"),
       "parse-json": runtime.getField(jsonValues, "read-json"),
       "regular-file": runtime.getField(fileValues, "is-file"),
       "read-text": runtime.getField(fileValues, "file-to-string")

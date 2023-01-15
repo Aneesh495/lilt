@@ -177,3 +177,20 @@ counter. On the bundled eight-room example, the canonical walk enters
 45 states and rejects 36 by the bound; a budget of 44 is uncertified.
 The legacy Pyret API and text CLI discard the counters and otherwise
 return the same outcomes as before.
+
+### JSON CLI contract
+
+The opt-in report translates the typed search result at the CLI boundary;
+the planner does not depend on a wire format. An independent version 1
+report schema represents certified complete and partial plans on stdout,
+and input rejection or exhausted certification on stderr. The latter
+never includes an incumbent. The diagnostics go to stderr even when
+machine readable, so a script consuming stdout cannot accidentally parse
+an unproved plan.
+
+The Pyret encoder owns the field names, shape and exit classification.
+The existing native adapter delegates string quoting to `JSON.stringify`
+instead of treating a Pyret debug representation as a JSON string. All
+serialized numeric fields are exact integers checked by the planner and
+decoder. Tests parse actual process output, round-trip Unicode and control
+characters, and ensure old callers still receive the same text.
