@@ -113,3 +113,33 @@ result includes only the counts, and validation errors include neither.
 The bundled eight-room example certifies in 45 visited states, of which
 36 are pruned. Run `sh tools/verify-search-effort.sh` to check those
 counts and the exact budget boundary. The CLI output is unchanged.
+
+### JSON reports for automation
+
+```sh
+sh tools/run-cli.sh lilt.jarr plan-batch-pruned --json examples/large-joint-repair.json
+```
+
+This explicit option accepts the same version 3 input and emits one
+JSON object followed by a newline. The report's own `version` is 1;
+it is independent of the input version.
+
+| Exit | Report status | Stream | Fields beyond version and status |
+| --- | --- | --- | --- |
+| 0 | `complete` | stdout | `effort`, `plan` |
+| 3 | `partial` | stdout | `effort`, `plan` |
+| 4 | `uncertified` | stderr | `effort`, `reason` |
+| 2 | `invalid` | stderr | `reason` |
+
+Only a certified result writes to stdout. `effort` has integer
+`visited` and `pruned` counters. `plan` has `placements`, `unplaced`
+request IDs, and `total_shift_minutes`. Each placement has
+`request_id`, `room_id`, `start_minute`, and `stop_minute`; the
+interval includes its start and excludes its stop. A caller should keep
+exit 3 distinct from exit 4: the former proves a best partial plan, the
+latter means the search stopped without proving an optimum. Missing or extra arguments
+produce the regular usage diagnostic, not a report.
+
+Default text output and the version 1 and 2 commands are unchanged.
+Run `sh tools/verify-batch-json-cli.sh` for stream, exit status,
+canonical order, and identifier escaping checks.
