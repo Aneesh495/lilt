@@ -8,6 +8,11 @@ data Request:
   | request(id :: String, need :: rooms.Meeting)
 end
 
+# Each named resource is one portable item, distinct from fixed room equipment.
+data ResourceRequest:
+  | resource-request(base :: Request, resources :: List<String>)
+end
+
 data Placement:
   | scheduled(request-id :: String, room-id :: String, start :: Number, stop :: Number)
 end
@@ -21,6 +26,8 @@ end
 data Choices:
   | choices(id :: String, preferred :: Number, options :: List<Placement>)
 end
+
+type Conflict = (Placement, List<Placement> -> Boolean)
 
 data Best:
   | best(placed :: List<Placement>, dropped :: List<String>, count :: Number, shift :: Number)
@@ -102,19 +109,21 @@ fun improve(current :: Best, incumbent :: Best) -> Best:
   end
 end
 
-fun explore(pending :: List<Choices>, current :: Best, incumbent :: Best) -> Best:
+fun explore-with(pending :: List<Choices>, current :: Best, incumbent :: Best,
+    conflicts :: Conflict) -> Best:
   cases (List) pending:
     | empty => improve(current, incumbent)
     | link(job, rest) =>
       slot-best = job.options.foldl(lam(option :: Placement, found :: Best):
-        if collides(option, current.placed): found
+        if conflicts(option, current.placed): found
         else:
-          explore(rest, best(link(option, current.placed), current.dropped,
-            current.count + 1, current.shift + num-abs(option.start - job.preferred)), found)
+          explore-with(rest, best(link(option, current.placed), current.dropped,
+            current.count + 1, current.shift + num-abs(option.start - job.preferred)),
+            found, conflicts)
         end
       end, incumbent)
-      explore(rest, best(current.placed, link(job.id, current.dropped),
-        current.count, current.shift), slot-best)
+      explore-with(rest, best(current.placed, link(job.id, current.dropped),
+        current.count, current.shift), slot-best, conflicts)
   end
 end
 
@@ -154,11 +163,14 @@ fun plan(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number
   cases (Option) batch-error(requests, catalog, limit, "search limit"):
     | some(reason) => invalid-batch(reason)
     | none =>
-      pending = ordered-choices(requests, catalog)
-      if within-limit(pending, 1, limit):
-        as-plan(explore(pending, empty-branch(), no-incumbent()))
-      else: search-limit
-      end
+      solve-exhaustive(ordered-choices(requests, catalog), limit, collides)
+  end
+end
+
+fun solve-exhaustive(pending :: List<Choices>, limit :: Number, conflicts :: Conflict) -> Plan:
+  if within-limit(pending, 1, limit):
+    as-plan(explore-with(pending, empty-branch(), no-incumbent(), conflicts))
+  else: search-limit
   end
 end
 
@@ -177,7 +189,8 @@ data NodeResult:
   | exhausted(pruned :: Number)
 end
 
-fun visit(pending :: List<Choices>, current :: Best, incoming :: NodeResult) -> NodeResult:
+fun visit-with(pending :: List<Choices>, current :: Best, incoming :: NodeResult,
+    conflicts :: Conflict) -> NodeResult:
   cases (NodeResult) incoming:
     | exhausted(_) => incoming
     | proof(incumbent, fuel, pruned) =>
@@ -193,28 +206,29 @@ fun visit(pending :: List<Choices>, current :: Best, incoming :: NodeResult) -> 
           | empty => proof(improve(current, incumbent), fuel - 1, pruned)
           | link(job, rest) =>
             slots = visit-options(job, job.options, rest, current,
-              proof(incumbent, fuel - 1, pruned))
-            visit(rest, best(current.placed, link(job.id, current.dropped),
-              current.count, current.shift), slots)
+              proof(incumbent, fuel - 1, pruned), conflicts)
+            visit-with(rest, best(current.placed, link(job.id, current.dropped),
+              current.count, current.shift), slots, conflicts)
         end
       end
   end
 end
 
 fun visit-options(job :: Choices, options :: List<Placement>, rest :: List<Choices>,
-    current :: Best, incoming :: NodeResult) -> NodeResult:
+    current :: Best, incoming :: NodeResult, conflicts :: Conflict) -> NodeResult:
   cases (NodeResult) incoming:
     | exhausted(_) => incoming
     | proof(_, _, _) =>
       cases (List) options:
         | empty => incoming
         | link(option, later) =>
-          if collides(option, current.placed):
-            visit-options(job, later, rest, current, incoming)
+          if conflicts(option, current.placed):
+            visit-options(job, later, rest, current, incoming, conflicts)
           else:
-            next = visit(rest, best(link(option, current.placed), current.dropped,
-              current.count + 1, current.shift + num-abs(option.start - job.preferred)), incoming)
-            visit-options(job, later, rest, current, next)
+            next = visit-with(rest, best(link(option, current.placed), current.dropped,
+              current.count + 1, current.shift + num-abs(option.start - job.preferred)),
+              incoming, conflicts)
+            visit-options(job, later, rest, current, next, conflicts)
           end
       end
   end
@@ -226,20 +240,108 @@ fun plan-pruned-report(requests :: List<Request>, catalog :: List<rooms.Room>,
     limit :: Number) -> SearchReport:
   cases (Option) batch-error(requests, catalog, limit, "state limit"):
     | some(reason) => rejected(reason)
-    | none =>
-      pending = ordered-choices(requests, catalog)
-      cases (NodeResult) visit(pending, empty-branch(), proof(no-incumbent(), limit, 0)):
-        | proof(found, remaining, pruned) =>
-          certified(as-plan(found), search-effort(limit - remaining, pruned))
-        | exhausted(pruned) => uncertified(search-effort(limit, pruned))
-      end
+    | none => solve-pruned(ordered-choices(requests, catalog), limit, collides)
   end
 end
 
-fun plan-pruned(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
-  cases (SearchReport) plan-pruned-report(requests, catalog, limit):
+fun solve-pruned(pending :: List<Choices>, limit :: Number, conflicts :: Conflict) -> SearchReport:
+  cases (NodeResult) visit-with(pending, empty-branch(), proof(no-incumbent(), limit, 0),
+      conflicts):
+    | proof(found, remaining, pruned) =>
+      certified(as-plan(found), search-effort(limit - remaining, pruned))
+    | exhausted(pruned) => uncertified(search-effort(limit, pruned))
+  end
+end
+
+fun report-plan(report :: SearchReport) -> Plan:
+  cases (SearchReport) report:
     | certified(result, _) => result
     | uncertified(_) => search-limit
     | rejected(reason) => invalid-batch(reason)
   end
+end
+
+fun plan-pruned(requests :: List<Request>, catalog :: List<rooms.Room>, limit :: Number) -> Plan:
+  report-plan(plan-pruned-report(requests, catalog, limit))
+end
+
+fun claim-error(id :: String, resources :: List<String>, seen :: List<String>) -> Option<String>:
+  cases (List) resources:
+    | empty => none
+    | link(resource, remaining) =>
+      if string-length(resource) == 0: some("empty resource ID: " + id)
+      else if seen.member(resource): some("duplicate resource ID for " + id + ": " + resource)
+      else: claim-error(id, remaining, link(resource, seen))
+      end
+  end
+end
+
+fun resource-error(jobs :: List<ResourceRequest>) -> Option<String>:
+  cases (List) jobs:
+    | empty => none
+    | link(job, remaining) =>
+      if job.resources.length() > 8: some("at most 8 resource claims: " + job.base.id)
+      else:
+        cases (Option) claim-error(job.base.id, job.resources, empty):
+          | some(reason) => some(reason)
+          | none => resource-error(remaining)
+        end
+      end
+  end
+end
+
+fun claims-for(id :: String, jobs :: List<ResourceRequest>) -> List<String>:
+  cases (List) jobs:
+    | empty => empty
+    | link(job, remaining) =>
+      if id == job.base.id: job.resources
+      else: claims-for(id, remaining)
+      end
+  end
+end
+
+fun resource-conflict(jobs :: List<ResourceRequest>) -> Conflict:
+  lam(candidate :: Placement, placed :: List<Placement>):
+    requested = claims-for(candidate.request-id, jobs)
+    if is-empty(requested): collides(candidate, placed)
+    else:
+      placed.any(lam(item :: Placement):
+        overlap = repair.overlaps(candidate.start, candidate.stop,
+          repair.span(item.start, item.stop))
+        if not(overlap): false
+        else if candidate.room-id == item.room-id: true
+        else:
+          held = claims-for(item.request-id, jobs)
+          requested.any(lam(id :: String): held.member(id) end)
+        end
+      end)
+    end
+  end
+end
+
+fun with-resources(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
+    limit :: Number, limit-label :: String,
+    solve :: (List<Choices>, Number, Conflict -> Plan)) -> Plan:
+  requests = jobs.map(lam(job :: ResourceRequest): job.base end)
+  cases (Option) batch-error(requests, catalog, limit, limit-label):
+    | some(reason) => invalid-batch(reason)
+    | none =>
+      cases (Option) resource-error(jobs):
+        | some(reason) => invalid-batch(reason)
+        | none => solve(ordered-choices(requests, catalog), limit, resource-conflict(jobs))
+      end
+  end
+end
+
+fun plan-resources-reference(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
+    limit :: Number) -> Plan:
+  with-resources(jobs, catalog, limit, "search limit", solve-exhaustive)
+end
+
+fun plan-resources(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
+    limit :: Number) -> Plan:
+  with-resources(jobs, catalog, limit, "state limit",
+    lam(pending :: List<Choices>, fuel :: Number, conflicts :: Conflict):
+      report-plan(solve-pruned(pending, fuel, conflicts))
+    end)
 end
