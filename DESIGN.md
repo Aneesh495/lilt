@@ -194,3 +194,26 @@ instead of treating a Pyret debug representation as a JSON string. All
 serialized numeric fields are exact integers checked by the planner and
 decoder. Tests parse actual process output, round-trip Unicode and control
 characters, and ensure old callers still receive the same text.
+
+## Shared portable resources
+
+The typed resource planner adds exclusive named resources to a batch.
+A resource claim denotes one portable item (for example, a camera kit),
+not an equipment label permanently attached to a room. Two placements
+conflict if their intervals overlap and either their rooms match or the
+requests share a resource ID. Touching intervals do not conflict. The
+room filter still checks seats, room equipment, and existing room
+reservations before search. This model does not yet include portable
+resource maintenance windows, transit time, capacities above one, or
+reservations outside the batch.
+
+Both exhaustive search and the bounded solver receive the same conflict
+rule. Resource use only removes feasible branches: the maximum possible
+future placed count and minimum possible additional movement bounds
+remain admissible. Traversal order and the objective are unchanged.
+Resource lookup is bounded by the existing eight-request limit and the
+new cap of eight claims per request; claims are exact, nonempty IDs and
+duplicates within one request are rejected.
+
+This is a Pyret API extension only. Version 1 through 3 inputs, CLI
+output, and existing room-only search effort remain compatible.

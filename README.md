@@ -143,3 +143,17 @@ produce the regular usage diagnostic, not a report.
 Default text output and the version 1 and 2 commands are unchanged.
 Run `sh tools/verify-batch-json-cli.sh` for stream, exit status,
 canonical order, and identifier escaping checks.
+
+### Shared portable equipment (Pyret API)
+
+Wrap each batch request in `batch.resource-request(request, ids)` and
+call `batch.plan-resources(jobs, rooms, state-limit)`. Two meetings in
+different rooms can run together unless both claim the same portable
+item. A meeting may start exactly when another releases it. An empty
+claim list adds no restriction; room capacity and fixed equipment
+requirements still apply.
+
+`batch.plan-resources-reference` provides the corresponding exhaustive
+oracle with a preflight leaf limit. Use `sh tools/verify-batch-resources.sh`
+for overlapping, adjacent, disjoint and generated comparison cases.
+The existing JSON and CLI commands remain room-only.
