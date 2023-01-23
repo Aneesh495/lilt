@@ -7,7 +7,7 @@ import file("../src/batch.arr") as batch
 import file("../src/batch-json.arr") as batch-json
 import file("../src/report.arr") as report
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -112,6 +112,19 @@ fun run-json-batch(path :: String) block:
   end
 end
 
+fun run-equipment-batch(path :: String) block:
+  if not(regular-path(path)):
+    show-json(batch-json.reject-equipment(regular-path-error(path)))
+  else:
+    cases (E.Either) input.load-equipment-batch(path):
+      | left(problem) => show-json(batch-json.reject-equipment(problem))
+      | right(plan) =>
+        show-json(batch-json.encode-equipment(batch.plan-resources-report(plan.requests,
+          plan.catalogue, plan.state-limit), plan.requests))
+    end
+  end
+end
+
 fun run-file(command :: String, path :: String) block:
   if not(regular-path(path)): fail(regular-path-error(path))
   else if command == "plan": run-plan(path)
@@ -124,12 +137,16 @@ fun run-arguments(command :: String, rest :: List<String>) block:
   cases (List) rest:
     | empty => fail(usage)
     | link(first, extra) =>
-      if (command == "plan-batch-pruned") and (first == "--json"):
+      if ((command == "plan-batch-pruned") or (command == "plan-batch-equipment")) and (first == "--json"):
         cases (List) extra:
-          | link(path, tail) => if is-empty(tail): run-json-batch(path) else: fail(usage) end
+          | link(path, tail) =>
+            if not(is-empty(tail)): fail(usage)
+            else if command == "plan-batch-equipment": run-equipment-batch(path)
+            else: run-json-batch(path)
+            end
           | empty => fail(usage)
         end
-      else if is-empty(extra): run-file(command, first)
+      else if is-empty(extra) and (command <> "plan-batch-equipment"): run-file(command, first)
       else: fail(usage)
       end
   end
@@ -146,7 +163,8 @@ cases (List) args:
         print(usage + "\n")
         native.quit(0)
       end
-      | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") then:
+      | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
+          (command == "plan-batch-equipment") then:
         run-arguments(command, rest)
       | otherwise: fail(usage)
     end

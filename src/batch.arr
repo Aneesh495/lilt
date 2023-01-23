@@ -319,15 +319,16 @@ fun resource-conflict(jobs :: List<ResourceRequest>) -> Conflict:
   end
 end
 
-fun with-resources(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
-    limit :: Number, limit-label :: String,
-    solve :: (List<Choices>, Number, Conflict -> Plan)) -> Plan:
+# Validate once, independent of whether callers request a plain plan or diagnostics.
+fun with-resources<a>(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
+    limit :: Number, limit-label :: String, invalid :: (String -> a),
+    solve :: (List<Choices>, Number, Conflict -> a)) -> a:
   requests = jobs.map(lam(job :: ResourceRequest): job.base end)
   cases (Option) batch-error(requests, catalog, limit, limit-label):
-    | some(reason) => invalid-batch(reason)
+    | some(reason) => invalid(reason)
     | none =>
       cases (Option) resource-error(jobs):
-        | some(reason) => invalid-batch(reason)
+        | some(reason) => invalid(reason)
         | none => solve(ordered-choices(requests, catalog), limit, resource-conflict(jobs))
       end
   end
@@ -335,13 +336,15 @@ end
 
 fun plan-resources-reference(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
     limit :: Number) -> Plan:
-  with-resources(jobs, catalog, limit, "search limit", solve-exhaustive)
+  with-resources(jobs, catalog, limit, "search limit", invalid-batch, solve-exhaustive)
+end
+
+fun plan-resources-report(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
+    limit :: Number) -> SearchReport:
+  with-resources(jobs, catalog, limit, "state limit", rejected, solve-pruned)
 end
 
 fun plan-resources(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
     limit :: Number) -> Plan:
-  with-resources(jobs, catalog, limit, "state limit",
-    lam(pending :: List<Choices>, fuel :: Number, conflicts :: Conflict):
-      report-plan(solve-pruned(pending, fuel, conflicts))
-    end)
+  report-plan(plan-resources-report(jobs, catalog, limit))
 end

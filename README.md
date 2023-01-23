@@ -144,7 +144,7 @@ Default text output and the version 1 and 2 commands are unchanged.
 Run `sh tools/verify-batch-json-cli.sh` for stream, exit status,
 canonical order, and identifier escaping checks.
 
-### Shared portable equipment (Pyret API)
+### Shared portable equipment
 
 Wrap each batch request in `batch.resource-request(request, ids)` and
 call `batch.plan-resources(jobs, rooms, state-limit)`. Two meetings in
@@ -156,4 +156,20 @@ requirements still apply.
 `batch.plan-resources-reference` provides the corresponding exhaustive
 oracle with a preflight leaf limit. Use `sh tools/verify-batch-resources.sh`
 for overlapping, adjacent, disjoint and generated comparison cases.
-The existing JSON and CLI commands remain room-only.
+The original commands remain room-only. For portable-equipment assignments
+from a file, use the version 4 schema with `state_limit` and a required
+`resources` array on each request (use an empty array for none):
+
+```sh
+sh tools/run-cli.sh lilt.jarr plan-batch-equipment --json examples/shared-equipment-repair.json
+```
+
+The example places a media booking in Alder at minute 0 and the
+workshop in Birch at minute 30. They use the same kit but never overlap.
+Input IDs are exact, case-sensitive strings. Each request can name up
+to eight unique items. The JSON report uses its own version 2 and adds
+a sorted `resources` array to every certified placement. It does not
+claim that an unplaced request received any resources. Exit codes and
+stream handling follow the table above. An exhausted search still
+returns diagnostics only, with no tentative placements. Run
+`sh tools/verify-batch-equipment-cli.sh` for end-to-end coverage.
