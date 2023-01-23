@@ -1,5 +1,5 @@
 provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, parse-pruned-batch, load-pruned-batch,
-  batch-plan, is-batch-plan end
+  batch-plan, is-batch-plan, parse-equipment-batch, load-equipment-batch end
 provide-types *
 
 import either as E
@@ -18,6 +18,11 @@ end
 # The decoded limit is used only by the planner selected for this wire version.
 data BatchPlan:
   | batch-plan(requests :: List<batch.Request>, catalogue :: List<rooms.Room>, search-limit :: Number)
+end
+
+data EquipmentBatchPlan:
+  | equipment-batch-plan(requests :: List<batch.ResourceRequest>,
+      catalogue :: List<rooms.Room>, state-limit :: Number)
 end
 
 type JsonFields = SD.StringDict<J.JSON>
@@ -168,15 +173,16 @@ fun requests(value :: J.JSON, path :: String) -> Result<List<batch.Request>>:
   decode-array(value, path, request)
 end
 
-fun decode-batch(value :: J.JSON, expected :: Number, limit-field :: String,
-    version-label :: String) -> Result<BatchPlan>:
+fun decode-batch-with<a, b>(value :: J.JSON, expected :: Number, limit-field :: String,
+    version-label :: String, read-requests :: (J.JSON, String -> Result<List<a>>),
+    assemble :: (List<a>, List<rooms.Room>, Number -> b)) -> Result<b>:
   bind(object(value, "$"), lam(obj):
       bind(field(obj, "version", "$", whole), lam(version):
           if version == expected:
-            bind(field(obj, "requests", "$", requests), lam(jobs):
+            bind(field(obj, "requests", "$", read-requests), lam(jobs):
                 bind(field(obj, "rooms", "$", catalogue), lam(venues):
                     bind(field(obj, limit-field, "$", whole), lam(limit):
-                        E.right(batch-plan(jobs, venues, limit))
+                        E.right(assemble(jobs, venues, limit))
                       end)
                   end)
               end)
@@ -184,6 +190,47 @@ fun decode-batch(value :: J.JSON, expected :: Number, limit-field :: String,
           end
         end)
     end)
+end
+
+fun decode-batch(value :: J.JSON, expected :: Number, limit-field :: String,
+    version-label :: String) -> Result<BatchPlan>:
+  decode-batch-with(value, expected, limit-field, version-label, requests, batch-plan)
+end
+
+fun unique-claims(remaining :: List<String>, seen :: List<String>, path :: String,
+    index :: Number) -> Result<List<String>>:
+  cases (List) remaining:
+    | empty => E.right(seen.reverse())
+    | link(claim, more) =>
+      if seen.member(claim):
+        E.left(path + "[" + num-to-string(index) + "] duplicates an earlier resource ID")
+      else: unique-claims(more, link(claim, seen), path, index + 1)
+      end
+  end
+end
+
+fun equipment-claims(value :: J.JSON, path :: String) -> Result<List<String>>:
+  cases (J.JSON) value:
+    | j-arr(items) =>
+      if items.length() > 8: E.left(path + " allows at most 8 claims")
+      else: bind(words(value, path), lam(ids): unique-claims(ids, empty, path, 0) end)
+      end
+    | else => E.left(path + " must be an array")
+  end
+end
+
+fun equipment-request(value :: J.JSON, path :: String) -> Result<batch.ResourceRequest>:
+  bind(object(value, path), lam(obj):
+      bind(request(value, path), lam(base):
+          bind(field(obj, "resources", path, equipment-claims), lam(ids):
+              E.right(batch.resource-request(base, ids))
+            end)
+        end)
+    end)
+end
+
+fun equipment-requests(value :: J.JSON, path :: String) -> Result<List<batch.ResourceRequest>>:
+  decode-array(value, path, equipment-request)
 end
 
 fun read-json(text :: String) -> Result<J.JSON>:
@@ -223,4 +270,16 @@ end
 
 fun load-pruned-batch(path :: String) -> Result<BatchPlan>:
   bind(read-schedule(path), parse-pruned-batch)
+end
+
+
+fun parse-equipment-batch(text :: String) -> Result<EquipmentBatchPlan>:
+  bind(read-json(text), lam(value):
+      decode-batch-with(value, 4, "state_limit", "equipment batch",
+        equipment-requests, equipment-batch-plan)
+    end)
+end
+
+fun load-equipment-batch(path :: String) -> Result<EquipmentBatchPlan>:
+  bind(read-schedule(path), parse-equipment-batch)
 end

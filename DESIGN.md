@@ -215,5 +215,12 @@ Resource lookup is bounded by the existing eight-request limit and the
 new cap of eight claims per request; claims are exact, nonempty IDs and
 duplicates within one request are rejected.
 
-This is a Pyret API extension only. Version 1 through 3 inputs, CLI
-output, and existing room-only search effort remain compatible.
+The Pyret planner also exposes `plan-resources-report`, which shares
+the same certification and effort contract as the room-only bounded
+solver. The explicit `plan-batch-equipment --json` command accepts
+version 4 input, requiring a per-request `resources` array in addition
+to the room-fixed `meeting.equipment`. The decoder reports indexed
+paths for invalid or repeated resource IDs. Report version 2 includes
+resource IDs only on certified placements, sorted independently of
+input order. Version 1 through 3 inputs, their CLI output, and existing
+room-only search effort remain compatible.
