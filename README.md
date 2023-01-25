@@ -156,6 +156,13 @@ requirements still apply.
 `batch.plan-resources-reference` provides the corresponding exhaustive
 oracle with a preflight leaf limit. Use `sh tools/verify-batch-resources.sh`
 for overlapping, adjacent, disjoint and generated comparison cases.
+When an item is already booked outside this batch, Pyret callers can
+pass fixed `batch.resource-booking(id, repair.span(start, stop))` records
+to `batch.plan-resources-with-bookings(jobs, rooms, bookings, state-limit)`.
+See [the design note](DESIGN.md#existing-portable-equipment-bookings)
+and run `sh tools/verify-equipment-bookings.sh` for the API regression
+suite. Existing bookings are not accepted by the CLI yet.
+
 The original commands remain room-only. For portable-equipment assignments
 from a file, use the version 4 schema with `state_limit` and a required
 `resources` array on each request (use an empty array for none):

@@ -13,6 +13,11 @@ data ResourceRequest:
   | resource-request(base :: Request, resources :: List<String>)
 end
 
+# An external reservation is fixed, not another request the optimizer can move.
+data ResourceBooking:
+  | resource-booking(id :: String, blocked :: repair.Interval)
+end
+
 data Placement:
   | scheduled(request-id :: String, room-id :: String, start :: Number, stop :: Number)
 end
@@ -319,9 +324,41 @@ fun resource-conflict(jobs :: List<ResourceRequest>) -> Conflict:
   end
 end
 
+fun existing-booking-error(bookings :: List<ResourceBooking>) -> Option<String>:
+  cases (List) bookings:
+    | empty => none
+    | link(item, rest) =>
+      if string-length(item.id) == 0: some("existing equipment booking ID must not be empty")
+      else if not(repair.valid-span(item.blocked)):
+        some("invalid existing equipment booking: " + item.id)
+      else: existing-booking-error(rest)
+      end
+  end
+end
+
+fun available-choices(pending :: List<Choices>, jobs :: List<ResourceRequest>,
+    bookings :: List<ResourceBooking>) -> List<Choices>:
+  if is-empty(bookings): pending
+  else:
+    pending.map(lam(choice :: Choices):
+        requested = claims-for(choice.id, jobs)
+        if is-empty(requested): choice
+        else:
+          relevant = bookings.filter(lam(item :: ResourceBooking): requested.member(item.id) end)
+          feasible = choice.options.filter(lam(candidate :: Placement):
+              not(relevant.any(lam(item :: ResourceBooking):
+                    repair.overlaps(candidate.start, candidate.stop, item.blocked)
+                  end))
+            end)
+          choices(choice.id, choice.preferred, feasible)
+        end
+      end)
+  end
+end
+
 # Validate once, independent of whether callers request a plain plan or diagnostics.
 fun with-resources<a>(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
-    limit :: Number, limit-label :: String, invalid :: (String -> a),
+    bookings :: List<ResourceBooking>, limit :: Number, limit-label :: String, invalid :: (String -> a),
     solve :: (List<Choices>, Number, Conflict -> a)) -> a:
   requests = jobs.map(lam(job :: ResourceRequest): job.base end)
   cases (Option) batch-error(requests, catalog, limit, limit-label):
@@ -329,19 +366,35 @@ fun with-resources<a>(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>
     | none =>
       cases (Option) resource-error(jobs):
         | some(reason) => invalid(reason)
-        | none => solve(ordered-choices(requests, catalog), limit, resource-conflict(jobs))
+        | none =>
+          if bookings.length() > 64: invalid("at most 64 existing equipment bookings")
+          else:
+            cases (Option) existing-booking-error(bookings):
+              | some(reason) => invalid(reason)
+              | none =>
+                options = available-choices(ordered-choices(requests, catalog), jobs, bookings)
+                solve(options, limit, resource-conflict(jobs))
+            end
+          end
       end
   end
 end
 
 fun plan-resources-reference(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
     limit :: Number) -> Plan:
-  with-resources(jobs, catalog, limit, "search limit", invalid-batch, solve-exhaustive)
+  with-resources(jobs, catalog, empty, limit, "search limit", invalid-batch, solve-exhaustive)
 end
 
 fun plan-resources-report(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
     limit :: Number) -> SearchReport:
-  with-resources(jobs, catalog, limit, "state limit", rejected, solve-pruned)
+  plan-resources-with-bookings(jobs, catalog, empty, limit)
+end
+
+# External blocks cut room/time options before certification. They consume
+# no search states and can only tighten the optimistic bound.
+fun plan-resources-with-bookings(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
+    bookings :: List<ResourceBooking>, limit :: Number) -> SearchReport:
+  with-resources(jobs, catalog, bookings, limit, "state limit", rejected, solve-pruned)
 end
 
 fun plan-resources(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,

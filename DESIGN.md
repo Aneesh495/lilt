@@ -203,9 +203,8 @@ not an equipment label permanently attached to a room. Two placements
 conflict if their intervals overlap and either their rooms match or the
 requests share a resource ID. Touching intervals do not conflict. The
 room filter still checks seats, room equipment, and existing room
-reservations before search. This model does not yet include portable
-resource maintenance windows, transit time, capacities above one, or
-reservations outside the batch.
+reservations before search. The opt-in Pyret API accepts existing portable equipment bookings as
+described below. It does not model transit time or capacities above one.
 
 Both exhaustive search and the bounded solver receive the same conflict
 rule. Resource use only removes feasible branches: the maximum possible
@@ -224,3 +223,22 @@ paths for invalid or repeated resource IDs. Report version 2 includes
 resource IDs only on certified placements, sorted independently of
 input order. Version 1 through 3 inputs, their CLI output, and existing
 room-only search effort remain compatible.
+
+### Existing portable equipment bookings
+
+The typed Pyret entry point `plan-resources-with-bookings` accepts up to
+64 fixed records of the form `resource-booking(id, span(start, stop))`.
+IDs are exact nonempty strings and intervals use whole minutes. A
+record removes any overlapping placement that claims its item, regardless
+of room; endpoints may touch. Overlapping records for the same item
+mean it is unavailable during their union, not that there are multiple
+copies. An otherwise valid booking for an unclaimed item is harmless.
+Invalid records reject the entire input before search.
+
+The planner filters the existing, canonically ordered room/time options
+before traversing the search tree. It does not add dummy requests or
+charge the fixed bookings to the optimization objective. Removing
+infeasible options preserves the admissibility of the existing search
+bounds. The no-booking API delegates with an empty list, retaining
+its output and effort. Input v4 and report v2 remain unchanged until
+an explicit CLI schema adopts these bookings.
