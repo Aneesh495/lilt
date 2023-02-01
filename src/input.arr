@@ -22,7 +22,7 @@ end
 
 data EquipmentBatchPlan:
   | equipment-batch-plan(requests :: List<batch.ResourceRequest>,
-      catalogue :: List<rooms.Room>, state-limit :: Number)
+      catalogue :: List<rooms.Room>, bookings :: List<batch.ResourceBooking>, state-limit :: Number)
 end
 
 type JsonFields = SD.StringDict<J.JSON>
@@ -173,28 +173,30 @@ fun requests(value :: J.JSON, path :: String) -> Result<List<batch.Request>>:
   decode-array(value, path, request)
 end
 
-fun decode-batch-with<a, b>(value :: J.JSON, expected :: Number, limit-field :: String,
-    version-label :: String, read-requests :: (J.JSON, String -> Result<List<a>>),
-    assemble :: (List<a>, List<rooms.Room>, Number -> b)) -> Result<b>:
-  bind(object(value, "$"), lam(obj):
-      bind(field(obj, "version", "$", whole), lam(version):
-          if version == expected:
-            bind(field(obj, "requests", "$", read-requests), lam(jobs):
-                bind(field(obj, "rooms", "$", catalogue), lam(venues):
-                    bind(field(obj, limit-field, "$", whole), lam(limit):
-                        E.right(assemble(jobs, venues, limit))
-                      end)
-                  end)
-              end)
-          else: E.left("unsupported " + version-label + " schedule version: " + num-to-string(version))
-          end
+fun batch-fields<a, b>(obj :: JsonFields, limit-field :: String,
+    read-requests :: (J.JSON, String -> Result<List<a>>),
+    assemble :: (List<a>, List<rooms.Room>, Number -> Result<b>)) -> Result<b>:
+  bind(field(obj, "requests", "$", read-requests), lam(jobs):
+      bind(field(obj, "rooms", "$", catalogue), lam(venues):
+          bind(field(obj, limit-field, "$", whole), lam(limit):
+              assemble(jobs, venues, limit)
+            end)
         end)
     end)
 end
 
 fun decode-batch(value :: J.JSON, expected :: Number, limit-field :: String,
     version-label :: String) -> Result<BatchPlan>:
-  decode-batch-with(value, expected, limit-field, version-label, requests, batch-plan)
+  bind(object(value, "$"), lam(obj):
+      bind(field(obj, "version", "$", whole), lam(version):
+          if version == expected:
+            batch-fields(obj, limit-field, requests, lam(jobs, venues, limit):
+                E.right(batch-plan(jobs, venues, limit))
+              end)
+          else: E.left("unsupported " + version-label + " schedule version: " + num-to-string(version))
+          end
+        end)
+    end)
 end
 
 fun unique-claims(remaining :: List<String>, seen :: List<String>, path :: String,
@@ -273,11 +275,48 @@ fun load-pruned-batch(path :: String) -> Result<BatchPlan>:
 end
 
 
-fun parse-equipment-batch(text :: String) -> Result<EquipmentBatchPlan>:
-  bind(read-json(text), lam(value):
-      decode-batch-with(value, 4, "state_limit", "equipment batch",
-        equipment-requests, equipment-batch-plan)
+fun equipment-booking(value :: J.JSON, path :: String) -> Result<batch.ResourceBooking>:
+  bind(object(value, path), lam(obj):
+      bind(field(obj, "resource_id", path, word), lam(id):
+          bind(field(obj, "blocked", path, interval), lam(blocked):
+              if repair.valid-span(blocked): E.right(batch.resource-booking(id, blocked))
+              else: E.left(path + ".blocked must have start < stop")
+              end
+            end)
+        end)
     end)
+end
+
+fun equipment-bookings(value :: J.JSON, path :: String) -> Result<List<batch.ResourceBooking>>:
+  cases (J.JSON) value:
+    | j-arr(items) =>
+      if items.length() > 64: E.left(path + " allows at most 64 bookings")
+      else: sequence(items, path, 0, equipment-booking, empty)
+      end
+    | else => E.left(path + " must be an array")
+  end
+end
+
+fun decode-equipment-batch(value :: J.JSON) -> Result<EquipmentBatchPlan>:
+  bind(object(value, "$"), lam(obj):
+      bind(field(obj, "version", "$", whole), lam(version):
+          if (version == 4) or (version == 5):
+            batch-fields(obj, "state_limit", equipment-requests, lam(jobs, venues, limit):
+                if version == 4: E.right(equipment-batch-plan(jobs, venues, empty, limit))
+                else:
+                  bind(field(obj, "equipment_bookings", "$", equipment-bookings), lam(bookings):
+                      E.right(equipment-batch-plan(jobs, venues, bookings, limit))
+                    end)
+                end
+              end)
+          else: E.left("unsupported equipment batch schedule version: " + num-to-string(version))
+          end
+        end)
+    end)
+end
+
+fun parse-equipment-batch(text :: String) -> Result<EquipmentBatchPlan>:
+  bind(read-json(text), decode-equipment-batch)
 end
 
 fun load-equipment-batch(path :: String) -> Result<EquipmentBatchPlan>:
