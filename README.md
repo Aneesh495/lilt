@@ -161,7 +161,7 @@ pass fixed `batch.resource-booking(id, repair.span(start, stop))` records
 to `batch.plan-resources-with-bookings(jobs, rooms, bookings, state-limit)`.
 See [the design note](DESIGN.md#existing-portable-equipment-bookings)
 and run `sh tools/verify-equipment-bookings.sh` for the API regression
-suite. Existing bookings are not accepted by the CLI yet.
+suite.
 
 The original commands remain room-only. For portable-equipment assignments
 from a file, use the version 4 schema with `state_limit` and a required
@@ -180,3 +180,27 @@ claim that an unplaced request received any resources. Exit codes and
 stream handling follow the table above. An exhausted search still
 returns diagnostics only, with no tentative placements. Run
 `sh tools/verify-batch-equipment-cli.sh` for end-to-end coverage.
+
+
+To include equipment reservations made before this batch, use schedule
+version 5 with an additional required `equipment_bookings` array.
+Use `[]` when there are none. Each entry has the following shape:
+
+```json
+{"resource_id":"camera-kit","blocked":{"start":0,"stop":30}}
+```
+
+A booking blocks that exact, case-sensitive item in every room for
+`[start, stop)`. Endpoints may touch, and overlapping bookings block
+the union of their intervals. Up to 64 records are accepted. Malformed
+records name the failing JSON field and produce no plan.
+
+```sh
+sh tools/run-cli.sh lilt.jarr plan-batch-equipment --json examples/booked-equipment-repair.json
+```
+
+Here an outside booking occupies the camera until minute 30, so the film
+cannot be scheduled and the workshop starts at 30. The CLI emits a
+certified partial plan (status 3). Report version 2 and version 4 input
+behavior are unchanged. Run `sh tools/verify-equipment-bookings-cli.sh`
+to exercise the file format and planner together.

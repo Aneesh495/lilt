@@ -240,5 +240,9 @@ before traversing the search tree. It does not add dummy requests or
 charge the fixed bookings to the optimization objective. Removing
 infeasible options preserves the admissibility of the existing search
 bounds. The no-booking API delegates with an empty list, retaining
-its output and effort. Input v4 and report v2 remain unchanged until
-an explicit CLI schema adopts these bookings.
+its output and effort. The CLI decodes a required `equipment_bookings`
+array only for input v5. Entry paths identify invalid IDs and intervals,
+and the bound is applied before traversing input entries. Input v4
+decodes to the same typed plan with an empty booking list. Both wire
+versions use report v2; fixed bookings are input constraints, not newly
+placed requests, so they do not appear in the output plan.

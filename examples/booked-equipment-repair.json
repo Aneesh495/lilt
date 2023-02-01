@@ -1,0 +1,69 @@
+{
+  "version": 5,
+  "state_limit": 10000,
+  "rooms": [
+    {
+      "id": "Alder",
+      "seats": 20,
+      "equipment": [
+        "screen"
+      ],
+      "blocked": []
+    },
+    {
+      "id": "Birch",
+      "seats": 20,
+      "equipment": [
+        "lab"
+      ],
+      "blocked": []
+    }
+  ],
+  "requests": [
+    {
+      "id": "film",
+      "resources": [
+        "camera-kit"
+      ],
+      "meeting": {
+        "window": {
+          "start": 0,
+          "stop": 30
+        },
+        "duration": 30,
+        "preferred": 0,
+        "attendees": 8,
+        "equipment": [
+          "screen"
+        ]
+      }
+    },
+    {
+      "id": "workshop",
+      "resources": [
+        "camera-kit"
+      ],
+      "meeting": {
+        "window": {
+          "start": 0,
+          "stop": 60
+        },
+        "duration": 30,
+        "preferred": 0,
+        "attendees": 8,
+        "equipment": [
+          "lab"
+        ]
+      }
+    }
+  ],
+  "equipment_bookings": [
+    {
+      "resource_id": "camera-kit",
+      "blocked": {
+        "start": 0,
+        "stop": 30
+      }
+    }
+  ]
+}

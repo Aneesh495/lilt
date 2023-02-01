@@ -119,8 +119,8 @@ fun run-equipment-batch(path :: String) block:
     cases (E.Either) input.load-equipment-batch(path):
       | left(problem) => show-json(batch-json.reject-equipment(problem))
       | right(plan) =>
-        show-json(batch-json.encode-equipment(batch.plan-resources-report(plan.requests,
-          plan.catalogue, plan.state-limit), plan.requests))
+        show-json(batch-json.encode-equipment(batch.plan-resources-with-bookings(plan.requests,
+          plan.catalogue, plan.bookings, plan.state-limit), plan.requests))
     end
   end
 end
