@@ -18,6 +18,16 @@ data ResourceBooking:
   | resource-booking(id :: String, blocked :: repair.Interval)
 end
 
+data OmissionReason:
+  | no-room-time
+  | fixed-equipment-booking
+  | not-selected
+end
+
+data Omission:
+  | omission(request-id :: String, reason :: OmissionReason)
+end
+
 data Placement:
   | scheduled(request-id :: String, room-id :: String, start :: Number, stop :: Number)
 end
@@ -359,7 +369,7 @@ end
 # Validate once, independent of whether callers request a plain plan or diagnostics.
 fun with-resources<a>(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
     bookings :: List<ResourceBooking>, limit :: Number, limit-label :: String, invalid :: (String -> a),
-    solve :: (List<Choices>, Number, Conflict -> a)) -> a:
+    solve :: (List<Choices>, List<Choices>, Number, Conflict -> a)) -> a:
   requests = jobs.map(lam(job :: ResourceRequest): job.base end)
   cases (Option) batch-error(requests, catalog, limit, limit-label):
     | some(reason) => invalid(reason)
@@ -372,8 +382,9 @@ fun with-resources<a>(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>
             cases (Option) existing-booking-error(bookings):
               | some(reason) => invalid(reason)
               | none =>
-                options = available-choices(ordered-choices(requests, catalog), jobs, bookings)
-                solve(options, limit, resource-conflict(jobs))
+                room-options = ordered-choices(requests, catalog)
+                options = available-choices(room-options, jobs, bookings)
+                solve(room-options, options, limit, resource-conflict(jobs))
             end
           end
       end
@@ -382,7 +393,8 @@ end
 
 fun plan-resources-reference(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
     limit :: Number) -> Plan:
-  with-resources(jobs, catalog, empty, limit, "search limit", invalid-batch, solve-exhaustive)
+  with-resources(jobs, catalog, empty, limit, "search limit", invalid-batch,
+    lam(before, options, budget, conflicts): solve-exhaustive(options, budget, conflicts) end)
 end
 
 fun plan-resources-report(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
@@ -394,10 +406,48 @@ end
 # no search states and can only tighten the optimistic bound.
 fun plan-resources-with-bookings(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
     bookings :: List<ResourceBooking>, limit :: Number) -> SearchReport:
-  with-resources(jobs, catalog, bookings, limit, "state limit", rejected, solve-pruned)
+  with-resources(jobs, catalog, bookings, limit, "state limit", rejected,
+    lam(before, options, budget, conflicts): solve-pruned(options, budget, conflicts) end)
 end
 
 fun plan-resources(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
     limit :: Number) -> Plan:
   report-plan(plan-resources-report(jobs, catalog, limit))
+end
+
+
+data ExplainedPlan:
+  | explained-plan(report :: SearchReport, omissions :: List<Omission>)
+end
+
+# An omission describes the selected certified plan, not all possible optima.
+# Before/after lists come from the same validation and enumeration as search.
+fun classify-omissions(unplaced :: List<String>, before :: List<Choices>,
+    after :: List<Choices>) -> List<Omission>:
+  before.filter(lam(job :: Choices): unplaced.member(job.id) end).map(lam(job :: Choices):
+      if is-empty(job.options): omission(job.id, no-room-time)
+      else if after.any(lam(candidate :: Choices):
+          (candidate.id == job.id) and not(is-empty(candidate.options))
+        end): omission(job.id, not-selected)
+      else: omission(job.id, fixed-equipment-booking)
+      end
+    end)
+end
+
+fun explain-resource-plan(jobs :: List<ResourceRequest>, catalog :: List<rooms.Room>,
+    bookings :: List<ResourceBooking>, limit :: Number) -> ExplainedPlan:
+  with-resources(jobs, catalog, bookings, limit, "state limit",
+    lam(reason): explained-plan(rejected(reason), empty) end,
+    lam(before, options, budget, conflicts):
+      report = solve-pruned(options, budget, conflicts)
+      details = cases (SearchReport) report:
+        | certified(solution, _effort) =>
+          cases (Plan) solution:
+            | solved(_placements, unplaced, _shift) => classify-omissions(unplaced, before, options)
+            | else => empty
+          end
+        | else => empty
+      end
+      explained-plan(report, details)
+    end)
 end

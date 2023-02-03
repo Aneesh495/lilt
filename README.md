@@ -204,3 +204,10 @@ cannot be scheduled and the workshop starts at 30. The CLI emits a
 certified partial plan (status 3). Report version 2 and version 4 input
 behavior are unchanged. Run `sh tools/verify-equipment-bookings-cli.sh`
 to exercise the file format and planner together.
+
+Pyret callers can use `batch.explain-resource-plan` to tell whether an
+unplaced request had no compatible room/time, lost all its slots to
+existing equipment bookings, or was omitted from the selected optimal
+batch. A failed or unfinished search never emits those reasons. Run
+`sh tools/verify-unplaced-reasons.sh` for the typed API checks; the CLI
+JSON format is unchanged.

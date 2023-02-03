@@ -246,3 +246,23 @@ and the bound is applied before traversing input entries. Input v4
 decodes to the same typed plan with an empty booking list. Both wire
 versions use report v2; fixed bookings are input constraints, not newly
 placed requests, so they do not appear in the output plan.
+
+### Why a request was not placed
+
+The optional typed `batch.explain-resource-plan` entry point returns the
+unchanged search report and one reason per unplaced request, ordered by
+request ID. It uses the room/time choices before and after applying fixed
+portable-equipment bookings, without enumerating options or searching twice:
+
+| Reason | Meaning |
+| --- | --- |
+| `no-room-time` | No room and start met the request's constraints even before fixed portable-equipment bookings. |
+| `fixed-equipment-booking` | Room/time choices existed, but fixed equipment bookings ruled them all out. |
+| `not-selected` | At least one independently feasible option survived; the selected optimal batch omits the request. |
+
+The last case is not a proof that the request is impossible in every
+optimal plan. For example, two equally preferred meetings that claim
+one tripod at the same time can tie; the canonical plan picks one.
+A rejected or uncertified search returns no explanations, and a complete
+plan has no omissions. No additional states are charged to the search.
+The CLI still emits the existing report versions unchanged.
