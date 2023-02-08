@@ -7,7 +7,7 @@ import file("../src/batch.arr") as batch
 import file("../src/batch-json.arr") as batch-json
 import file("../src/report.arr") as report
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -112,15 +112,26 @@ fun run-json-batch(path :: String) block:
   end
 end
 
-fun run-equipment-batch(path :: String) block:
+fun equipment-error(problem :: String, explain :: Boolean) block:
+  if explain: show-json(batch-json.reject-explanation(problem))
+  else: show-json(batch-json.reject-equipment(problem))
+  end
+end
+
+fun run-equipment-batch(path :: String, explain :: Boolean) block:
   if not(regular-path(path)):
-    show-json(batch-json.reject-equipment(regular-path-error(path)))
+    equipment-error(regular-path-error(path), explain)
   else:
     cases (E.Either) input.load-equipment-batch(path):
-      | left(problem) => show-json(batch-json.reject-equipment(problem))
+      | left(problem) => equipment-error(problem, explain)
       | right(plan) =>
-        show-json(batch-json.encode-equipment(batch.plan-resources-with-bookings(plan.requests,
-          plan.catalogue, plan.bookings, plan.state-limit), plan.requests))
+        if explain:
+          show-json(batch-json.encode-explanation(batch.explain-resource-plan(plan.requests,
+            plan.catalogue, plan.bookings, plan.state-limit), plan.requests))
+        else:
+          show-json(batch-json.encode-equipment(batch.plan-resources-with-bookings(plan.requests,
+            plan.catalogue, plan.bookings, plan.state-limit), plan.requests))
+        end
     end
   end
 end
@@ -137,11 +148,12 @@ fun run-arguments(command :: String, rest :: List<String>) block:
   cases (List) rest:
     | empty => fail(usage)
     | link(first, extra) =>
-      if ((command == "plan-batch-pruned") or (command == "plan-batch-equipment")) and (first == "--json"):
+      explain = (command == "plan-batch-equipment") and (first == "--explain-json")
+      if explain or (((command == "plan-batch-pruned") or (command == "plan-batch-equipment")) and (first == "--json")):
         cases (List) extra:
           | link(path, tail) =>
             if not(is-empty(tail)): fail(usage)
-            else if command == "plan-batch-equipment": run-equipment-batch(path)
+            else if command == "plan-batch-equipment": run-equipment-batch(path, explain)
             else: run-json-batch(path)
             end
           | empty => fail(usage)

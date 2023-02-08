@@ -1,4 +1,4 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation end
 provide-types *
 
 import lilt-native as native
@@ -62,8 +62,22 @@ fun reject-equipment(reason :: String) -> JsonReport:
   reject-with("2", reason)
 end
 
+fun reject-explanation(reason :: String) -> JsonReport:
+  reject-with("3", reason)
+end
+
+fun omission-record(item :: batch.Omission) -> String:
+  reason = cases (batch.OmissionReason) item.reason:
+    | no-room-time => "no-room-time"
+    | fixed-equipment-booking => "fixed-equipment-booking"
+    | not-selected => "not-selected"
+  end
+  json-object([list: field("request_id", native.json-quote(item.request-id)),
+    field("reason", native.json-quote(reason))])
+end
+
 fun encode-with(version :: String, result :: batch.SearchReport,
-    encode-placement :: (batch.Placement -> String)) -> JsonReport:
+    encode-placement :: (batch.Placement -> String), certified-fields :: List<String>) -> JsonReport:
   cases (batch.SearchReport) result:
     | certified(plan, effort) =>
       cases (batch.Plan) plan:
@@ -74,7 +88,7 @@ fun encode-with(version :: String, result :: batch.SearchReport,
             field("unplaced", json-array(unplaced.map(native.json-quote))),
             field("total_shift_minutes", num-to-string(shift))])
           json-report(envelope(version, if complete: "complete" else: "partial" end,
-            [list: field("effort", effort-record(effort)), field("plan", encoded-plan)]),
+            [list: field("effort", effort-record(effort)), field("plan", encoded-plan)] + certified-fields),
             if complete: 0 else: 3 end)
         | else => reject-with(version, "internal search result has no certified plan")
       end
@@ -87,9 +101,15 @@ fun encode-with(version :: String, result :: batch.SearchReport,
 end
 
 fun encode(result :: batch.SearchReport) -> JsonReport:
-  encode-with("1", result, placement)
+  encode-with("1", result, placement, empty)
 end
 
 fun encode-equipment(result :: batch.SearchReport, jobs :: List<batch.ResourceRequest>) -> JsonReport:
-  encode-with("2", result, lam(item :: batch.Placement): placement-with-claims(item, jobs) end)
+  encode-with("2", result, lam(item :: batch.Placement): placement-with-claims(item, jobs) end, empty)
+end
+
+fun encode-explanation(result :: batch.ExplainedPlan, jobs :: List<batch.ResourceRequest>) -> JsonReport:
+  encode-with("3", result.report,
+    lam(item :: batch.Placement): placement-with-claims(item, jobs) end,
+    [list: field("omissions", json-array(result.omissions.map(omission-record)))])
 end

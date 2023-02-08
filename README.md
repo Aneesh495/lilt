@@ -209,5 +209,30 @@ Pyret callers can use `batch.explain-resource-plan` to tell whether an
 unplaced request had no compatible room/time, lost all its slots to
 existing equipment bookings, or was omitted from the selected optimal
 batch. A failed or unfinished search never emits those reasons. Run
-`sh tools/verify-unplaced-reasons.sh` for the typed API checks; the CLI
-JSON format is unchanged.
+`sh tools/verify-unplaced-reasons.sh` for the typed API checks.
+
+To include those reasons in a machine-readable report, opt in:
+
+```sh
+sh tools/run-cli.sh lilt.jarr plan-batch-equipment --explain-json examples/booked-equipment-repair.json
+```
+
+The flag accepts the same schedule files (versions 4 and 5). It emits
+report version 3; the existing `--json` still emits version 2. A
+certified report adds an `omissions` array in request-ID order:
+
+```json
+[{"request_id":"film","reason":"fixed-equipment-booking"}]
+```
+
+- `no-room-time`: no slot fits in any compatible room, even without
+  external portable-equipment bookings.
+- `fixed-equipment-booking`: compatible room/time slots existed, but
+  every slot conflicts with at least one existing portable-equipment booking.
+- `not-selected`: at least one slot was individually feasible, but this
+  request was omitted from the chosen optimum. It may fit in another optimum.
+
+The array is empty when every request fits and absent for invalid or
+uncertified results. The plan, effort counters, exit codes and streams
+otherwise match version 2. Run `sh tools/verify-explain-equipment-cli.sh`
+for end-to-end coverage of both report versions.
