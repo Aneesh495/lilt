@@ -266,3 +266,27 @@ one tripod at the same time can tie; the canonical plan picks one.
 A rejected or uncertified search returns no explanations, and a complete
 plan has no omissions. No additional states are charged to the search.
 The CLI still emits the existing report versions unchanged.
+
+## Independent plan verification
+
+The verifier consumes a plan and the exact requests, room catalogue, and
+external equipment bookings that were supplied to the planner. It shares
+the input-domain validators but does not reuse placement enumeration,
+conflict closures, bounds, ranking, or the search budget.
+
+```text
+requests + rooms + fixed bookings ─┬─> planner ──> plan
+                                    │                 │
+                                    └─> verifier <────┘
+                                          │
+                                   feasible / failure
+```
+
+The verifier first checks input identity and interval validity. It inspects
+each placement directly against its request and room, then compares it with
+each previously accepted placement. Equipment claims come from the original
+request. Finally it checks that the placed and omitted IDs partition the
+request set and compares the recomputed shift against the reported shift.
+It rejects results that contain no completed plan. The checks are bounded
+by the size of the proposed plan, not by the number of possible starts, and
+never imply optimality.

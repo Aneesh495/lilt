@@ -236,3 +236,25 @@ The array is empty when every request fits and absent for invalid or
 uncertified results. The plan, effort counters, exit codes and streams
 otherwise match version 2. Run `sh tools/verify-explain-equipment-cli.sh`
 for end-to-end coverage of both report versions.
+
+### Independently check a plan
+
+Pyret callers can pass a completed batch result and its original inputs
+to `verify.check-feasible(plan, requests, rooms, equipment-bookings)`
+from `src/verify.arr`. The checker does not call the planner. It returns
+`feasible(placed-count, total-shift)` or `failed(reason)`.
+
+It verifies that each request is placed or omitted exactly once, every
+placement fits its time window and room requirements, and no two
+overlapping placements use the same room or portable item. It checks
+fixed bookings and recomputes the total shift from the preferred starts.
+Intervals that only touch are not conflicts.
+
+This is a feasibility check, not an optimality proof. A feasible partial
+schedule can still leave out requests that could have fit. To check a
+schedule produced by another tool, use that tool's placements and
+omissions to construct a `batch.solved` result, then supply the original
+inputs rather than any room or equipment claims from the output.
+
+Run `sh tools/verify-plan.sh` for the typed checker. The existing CLI
+and report formats are unchanged.
