@@ -1,5 +1,6 @@
 provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, parse-pruned-batch, load-pruned-batch,
-  batch-plan, is-batch-plan, parse-equipment-batch, load-equipment-batch end
+  batch-plan, is-batch-plan, parse-equipment-batch, load-equipment-batch,
+  bind, object, whole, word, words, decode-array, field, read-json end
 provide-types *
 
 import either as E
