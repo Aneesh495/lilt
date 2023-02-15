@@ -290,3 +290,11 @@ request set and compares the recomputed shift against the reported shift.
 It rejects results that contain no completed plan. The checks are bounded
 by the size of the proposed plan, not by the number of possible starts, and
 never imply optimality.
+
+The saved-report CLI decodes only fields needed to verify feasibility.
+It checks version, plan status, and the typed placement/omission ID
+lists. At the boundary it compares each placement's resource labels
+with the source request as an unordered list: repeated or invented
+labels are errors. Neither version's reporting metadata (search effort
+or omission reasons) participates in the verdict. A complete or partial
+plan may be verified without rerunning the search.

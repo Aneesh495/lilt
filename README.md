@@ -256,5 +256,23 @@ schedule produced by another tool, use that tool's placements and
 omissions to construct a `batch.solved` result, then supply the original
 inputs rather than any room or equipment claims from the output.
 
-Run `sh tools/verify-plan.sh` for the typed checker. The existing CLI
-and report formats are unchanged.
+For saved equipment JSON reports from either output mode, use the same
+original schedule as input. For example:
+
+```sh
+sh tools/run-cli.sh lilt.jarr plan-batch-equipment --json examples/booked-equipment-repair.json > result.json
+# The planner can exit 3 and still write a feasible partial plan to stdout.
+sh tools/run-cli.sh lilt.jarr verify-batch-equipment examples/booked-equipment-repair.json result.json
+```
+
+The verifier accepts schedule versions 4 and 5 and report versions 2 and
+3. It exits 0 for a feasible complete **or partial** plan and prints the
+independently counted placements and shift. Exit 2 means invalid input,
+an infeasible plan, or a report without a plan. Reported resource names
+must match the original request (order is irrelevant); constraints are
+always checked against the original schedule. The checker does not
+validate search counters, omission explanations, or optimality.
+
+Run `sh tools/verify-plan.sh` for the typed checker and
+`sh tools/verify-report-cli.sh` for end-to-end coverage. Existing planner
+commands and output formats are unchanged.

@@ -6,8 +6,10 @@ import file("../src/rooms.arr") as rooms
 import file("../src/batch.arr") as batch
 import file("../src/batch-json.arr") as batch-json
 import file("../src/report.arr") as report
+import file("../src/report-input.arr") as report-input
+import file("../src/verify.arr") as verify
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -136,6 +138,44 @@ fun run-equipment-batch(path :: String, explain :: Boolean) block:
   end
 end
 
+fun run-verification(schedule-path :: String, report-path :: String) block:
+  if not(regular-path(schedule-path)): fail(regular-path-error(schedule-path))
+  else if not(regular-path(report-path)): fail(regular-path-error(report-path))
+  else:
+    cases (E.Either) input.load-equipment-batch(schedule-path):
+      | left(problem) => fail(problem)
+      | right(schedule) =>
+        cases (E.Either) report-input.load-report(report-path, schedule.requests):
+          | left(problem) => fail(problem)
+          | right(plan) =>
+            cases (verify.Verification) verify.check-feasible(plan, schedule.requests,
+                schedule.catalogue, schedule.bookings):
+              | failed(reason) => fail(reason)
+              | feasible(count, shift) => block:
+                print("Feasible: " + num-to-string(count) + " placed, total shift " +
+                  num-to-string(shift) + " minutes\n")
+                native.quit(0)
+              end
+            end
+        end
+    end
+  end
+end
+
+fun run-verification-args(rest :: List<String>) block:
+  cases (List) rest:
+    | link(schedule, tail) =>
+      cases (List) tail:
+        | link(report-path, extra) =>
+          if is-empty(extra): run-verification(schedule, report-path)
+          else: fail(usage)
+          end
+        | empty => fail(usage)
+      end
+    | empty => fail(usage)
+  end
+end
+
 fun run-file(command :: String, path :: String) block:
   if not(regular-path(path)): fail(regular-path-error(path))
   else if command == "plan": run-plan(path)
@@ -175,6 +215,7 @@ cases (List) args:
         print(usage + "\n")
         native.quit(0)
       end
+      | command == "verify-batch-equipment" then: run-verification-args(rest)
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
           (command == "plan-batch-equipment") then:
         run-arguments(command, rest)
