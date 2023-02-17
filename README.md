@@ -276,3 +276,21 @@ validate search counters, omission explanations, or optimality.
 Run `sh tools/verify-plan.sh` for the typed checker and
 `sh tools/verify-report-cli.sh` for end-to-end coverage. Existing planner
 commands and output formats are unchanged.
+
+### Start from a timetable
+
+The typed `incident.prepare-room-closure` API takes an already allocated
+timetable and one room closure. A booking includes its room, actual slot,
+flexible replacement window, capacity needs, and equipment claims. Lilt
+first checks the original schedule for conflicts. Only bookings that
+intersect the closure in that room become repair requests; a meeting
+ending at the closure start or starting at reopening stays put.
+
+The returned input to the existing planner keeps all other meetings and
+their portable equipment reserved. For example, an Alder workshop
+booked for 10:05–10:25 is displaced by a 10:05–10:55 closure; the event
+can move to Birch at 10:40 once another meeting releases the shared
+camera. The briefing ending at 10:05 and cleanup starting at 10:55
+do not move. Run `sh tools/verify-room-closure.sh` to replay the example.
+The operation is available to Pyret callers; the CLI wire formats are
+unchanged.

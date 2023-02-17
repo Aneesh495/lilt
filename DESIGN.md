@@ -298,3 +298,33 @@ with the source request as an unordered list: repeated or invented
 labels are errors. Neither version's reporting metadata (search effort
 or omission reasons) participates in the verdict. A complete or partial
 plan may be verified without rerunning the search.
+
+## Room closure preparation
+
+`incident.prepare-room-closure` turns one incident against a full
+timetable into the existing resource-aware solver inputs.
+
+```text
+original timetable + rooms + fixed equipment reservations
+      |
+      v
+independent feasibility check of the original allocation
+      |
+      v
+separate bookings intersecting the closure in the named room
+      |
+      +--> affected bookings become requests, preferred at original start
+      |
+      +--> everything else becomes fixed room and equipment reservations
+      |
+      v
+existing planner runs on affected requests only
+```
+
+The closure is itself a blocked interval on the named room, not removal
+of the room for the whole timetable. The same room may be selected
+again after it reopens if it satisfies the request window. Booking and
+room IDs are ordered canonically before deriving requests and held
+slots. Existing immutable reservations are copied unchanged.
+Preparation never mutates inputs or runs search. It rejects an invalid
+baseline rather than inventing a displacement diagnosis for it.
