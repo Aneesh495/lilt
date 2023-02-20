@@ -8,8 +8,10 @@ import file("../src/batch-json.arr") as batch-json
 import file("../src/report.arr") as report
 import file("../src/report-input.arr") as report-input
 import file("../src/verify.arr") as verify
+import file("../src/incident.arr") as incident
+import file("../src/incident-input.arr") as incident-input
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -138,6 +140,47 @@ fun run-equipment-batch(path :: String, explain :: Boolean) block:
   end
 end
 
+fun show-closure(result :: batch.ExplainedPlan, jobs :: List<batch.ResourceRequest>,
+    retained :: List<incident.Booking>, venues :: List<rooms.Room>,
+    bookings :: List<batch.ResourceBooking>) block:
+  cases (batch.SearchReport) result.report:
+    | certified(plan, _) =>
+      cases (verify.Verification) verify.check-feasible(plan, jobs, venues, bookings):
+        | feasible(_, _) => show-json(batch-json.encode-closure(result, jobs, retained))
+        | failed(reason) => show-json(batch-json.reject-closure("repair failed verification: " + reason))
+      end
+    | else => show-json(batch-json.encode-closure(result, jobs, retained))
+  end
+end
+
+fun run-closure(path :: String) block:
+  if not(regular-path(path)):
+    show-json(batch-json.reject-closure(regular-path-error(path)))
+  else:
+    cases (E.Either) incident-input.load-closure(path):
+      | left(problem) => show-json(batch-json.reject-closure(problem))
+      | right(plan) =>
+        cases (incident.Preparation) incident.prepare-room-closure(plan.timetable, plan.catalogue,
+            plan.bookings, plan.outage.room-id, plan.outage.blocked):
+          | rejected(reason) => show-json(batch-json.reject-closure(reason))
+          | ready(jobs, retained, venues, bookings) =>
+            show-closure(batch.explain-resource-plan(jobs, venues, bookings, plan.state-limit),
+              jobs, retained, venues, bookings)
+        end
+    end
+  end
+end
+
+fun run-closure-args(rest :: List<String>) block:
+  cases (List) rest:
+    | link(path, tail) =>
+      if is-empty(tail): run-closure(path)
+      else: show-json(batch-json.reject-closure(usage))
+      end
+    | empty => show-json(batch-json.reject-closure(usage))
+  end
+end
+
 fun run-verification(schedule-path :: String, report-path :: String) block:
   if not(regular-path(schedule-path)): fail(regular-path-error(schedule-path))
   else if not(regular-path(report-path)): fail(regular-path-error(report-path))
@@ -215,6 +258,7 @@ cases (List) args:
         print(usage + "\n")
         native.quit(0)
       end
+      | command == "repair-room-closure" then: run-closure-args(rest)
       | command == "verify-batch-equipment" then: run-verification-args(rest)
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
           (command == "plan-batch-equipment") then:
