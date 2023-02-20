@@ -1,8 +1,9 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure end
 provide-types *
 
 import lilt-native as native
 import file("batch.arr") as batch
+import file("incident.arr") as incident
 
 # The CLI owns which stream to use; this module owns its versioned wire format.
 data JsonReport:
@@ -112,4 +113,27 @@ fun encode-explanation(result :: batch.ExplainedPlan, jobs :: List<batch.Resourc
   encode-with("3", result.report,
     lam(item :: batch.Placement): placement-with-claims(item, jobs) end,
     [list: field("omissions", json-array(result.omissions.map(omission-record)))])
+end
+
+
+fun reject-closure(reason :: String) -> JsonReport:
+  reject-with("4", reason)
+end
+
+fun retained-record(item :: incident.Booking) -> String:
+  claims = item.resources.sort-by(lam(a :: String, b :: String): a < b end,
+    lam(a :: String, b :: String): a == b end)
+  json-object(placement-fields(batch.scheduled(item.id, item.room-id, item.slot.start, item.slot.stop)) +
+    [list: field("resources", json-array(claims.map(native.json-quote)))])
+end
+
+fun encode-closure(result :: batch.ExplainedPlan, jobs :: List<batch.ResourceRequest>,
+    retained :: List<incident.Booking>) -> JsonReport:
+  encode-with("4", result.report,
+    lam(item :: batch.Placement): placement-with-claims(item, jobs) end,
+    [list: field("displaced", json-array(jobs.map(lam(job):
+            native.json-quote(job.base.id)
+          end))),
+      field("retained", json-array(retained.map(retained-record))),
+      field("omissions", json-array(result.omissions.map(omission-record)))])
 end

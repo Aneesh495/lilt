@@ -328,3 +328,22 @@ room IDs are ordered canonically before deriving requests and held
 slots. Existing immutable reservations are copied unchanged.
 Preparation never mutates inputs or runs search. It rejects an invalid
 baseline rather than inventing a displacement diagnosis for it.
+
+
+### Room closure CLI boundary
+
+`src/incident-input.arr` decodes timetable input version 6 into typed
+bookings, reusing the existing decoders for rooms, intervals, and
+portable claims. Duration and preferred start are derived from the
+actual slot by `prepare-room-closure`, never read from a second set
+of scheduling fields. The CLI asks the existing resource planner for
+an explained exact repair and reuses the independent verifier on the
+certified output before it reaches stdout.
+
+The resulting report version 4 adds canonical `displaced` IDs and
+`retained` allocations to the existing explained-plan shape. A client
+can reconstruct the new timetable by joining retained allocations
+and placements; unplaced IDs remain explicit. Uncertified and invalid
+results omit all of these result fields, rather than representing a
+partial search incumbent as a schedule. This route does not change
+the batch planner or the batch report verifier.

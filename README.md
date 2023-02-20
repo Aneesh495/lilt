@@ -292,5 +292,37 @@ booked for 10:05–10:25 is displaced by a 10:05–10:55 closure; the event
 can move to Birch at 10:40 once another meeting releases the shared
 camera. The briefing ending at 10:05 and cleanup starting at 10:55
 do not move. Run `sh tools/verify-room-closure.sh` to replay the example.
-The operation is available to Pyret callers; the CLI wire formats are
-unchanged.
+Use the same path from the command line:
+
+```sh
+sh tools/build-cli.sh lilt.jarr
+sh tools/run-cli.sh lilt.jarr repair-room-closure examples/room-closure.json
+```
+
+This command reads one version 6 JSON file. It requires `closure`
+(`room_id` and a `blocked` interval), `rooms`, `timetable`,
+`equipment_bookings`, and `state_limit`. Each timetable entry has an
+`id`, `room_id`, actual `slot`, flexible `window`, `attendees`,
+installed `equipment` needs, and named portable `resources`. Both
+intervals use integer minutes and `{"start": ..., "stop": ...}`.
+A valid repair can use the original room after reopening.
+The planner supports up to eight displaced meetings and eight rooms.
+Fixed portable reservations, including the retained meetings' claims,
+must fit the planner's 64-booking limit.
+
+The version 4 report on stdout separates `retained` placements from
+`displaced` IDs. Only displaced meetings appear in `plan` and
+`omissions`; the total shift is measured from their original starts.
+Lilt checks the resulting plan against both the original requirements
+and the newly fixed reservations before returning it.
+
+| Exit | Stream | Meaning |
+| --- | --- | --- |
+| 0 | stdout | All displaced meetings placed, or none were displaced. |
+| 3 | stdout | An optimal partial repair, with omitted IDs and reasons. |
+| 2 | stderr | Invalid input or failed feasibility checks; no plan. |
+| 4 | stderr | State limit exhausted; no plan was certified. |
+
+Existing commands and their wire versions are unchanged.
+`verify-batch-equipment` is for batch reports, not room-closure reports.
+Run `sh tools/verify-room-closure-cli.sh` for the versioned CLI checks.
