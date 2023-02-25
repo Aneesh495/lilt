@@ -323,6 +323,31 @@ and the newly fixed reservations before returning it.
 | 2 | stderr | Invalid input or failed feasibility checks; no plan. |
 | 4 | stderr | State limit exhausted; no plan was certified. |
 
+### Verify a saved room repair
+
+Keep the original timetable and save a complete or partial room-closure
+report. Verify the two files without running the search again:
+
+```sh
+sh tools/run-cli.sh lilt.jarr repair-room-closure examples/room-closure.json > room-repair.json
+sh tools/run-cli.sh lilt.jarr verify-room-closure examples/room-closure.json room-repair.json
+# Feasible: 1 rescheduled, 4 retained, total shift 35 minutes
+```
+
+The verifier takes the original version 6 timetable and a version 4
+report. It checks the original timetable, derives the displaced IDs
+from the closure, and compares retained IDs, rooms, intervals, and
+portable resources with the original allocations. It then checks the
+rescheduled and unplaced meetings and recalculates total shift. Row
+order in the retained list does not affect the check.
+
+A feasible complete or partial report exits 0; a bad input, inconsistent
+partition, infeasible move, or uncertified report exits 2 and prints the
+reason to stderr. Unlike the optimizer, this command does not establish
+optimality or independently check effort counters or omission explanations.
+A feasible move with a larger shift can still pass.
+
 Existing commands and their wire versions are unchanged.
-`verify-batch-equipment` is for batch reports, not room-closure reports.
-Run `sh tools/verify-room-closure-cli.sh` for the versioned CLI checks.
+`verify-batch-equipment` is for batch reports.
+Run `sh tools/verify-room-closure-cli.sh` for generation and
+`sh tools/verify-saved-closure-cli.sh` for saved-report checks.
