@@ -11,7 +11,7 @@ import file("../src/verify.arr") as verify
 import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -205,13 +205,43 @@ fun run-verification(schedule-path :: String, report-path :: String) block:
   end
 end
 
-fun run-verification-args(rest :: List<String>) block:
+fun verify-closure(schedule-path :: String, report-path :: String) block:
+  if not(regular-path(schedule-path)): fail(regular-path-error(schedule-path))
+  else if not(regular-path(report-path)): fail(regular-path-error(report-path))
+  else:
+    cases (E.Either) incident-input.load-closure(schedule-path):
+      | left(problem) => fail(problem)
+      | right(schedule) =>
+        cases (incident.Preparation) incident.prepare-room-closure(schedule.timetable,
+            schedule.catalogue, schedule.bookings, schedule.outage.room-id, schedule.outage.blocked):
+          | rejected(reason) => fail(reason)
+          | ready(jobs, retained, venues, bookings) =>
+            cases (E.Either) report-input.load-closure-report(report-path, jobs, retained):
+              | left(problem) => fail(problem)
+              | right(plan) =>
+                cases (verify.Verification) verify.check-feasible(plan, jobs, venues, bookings):
+                  | failed(reason) => fail(reason)
+                  | feasible(count, shift) => block:
+                    print("Feasible: " + num-to-string(count) + " rescheduled, " +
+                      num-to-string(retained.length()) + " retained, total shift " +
+                      num-to-string(shift) + " minutes\n")
+                    native.quit(0)
+                  end
+                end
+            end
+        end
+    end
+  end
+end
+
+fun run-verification-args(command :: String, rest :: List<String>) block:
   cases (List) rest:
     | link(schedule, tail) =>
       cases (List) tail:
         | link(report-path, extra) =>
-          if is-empty(extra): run-verification(schedule, report-path)
-          else: fail(usage)
+          if not(is-empty(extra)): fail(usage)
+          else if command == "verify-room-closure": verify-closure(schedule, report-path)
+          else: run-verification(schedule, report-path)
           end
         | empty => fail(usage)
       end
@@ -259,7 +289,8 @@ cases (List) args:
         native.quit(0)
       end
       | command == "repair-room-closure" then: run-closure-args(rest)
-      | command == "verify-batch-equipment" then: run-verification-args(rest)
+      | (command == "verify-batch-equipment") or (command == "verify-room-closure") then:
+        run-verification-args(command, rest)
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
           (command == "plan-batch-equipment") then:
         run-arguments(command, rest)

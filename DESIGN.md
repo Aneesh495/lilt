@@ -347,3 +347,19 @@ and placements; unplaced IDs remain explicit. Uncertified and invalid
 results omit all of these result fields, rather than representing a
 partial search incumbent as a schedule. This route does not change
 the batch planner or the batch report verifier.
+
+
+### Independent verification of a saved repair
+
+`verify-room-closure` decodes the original timetable and independently
+derives its retained allocations and displaced requests. The report parser
+canonicalizes both sets, compares the retained rows as complete typed
+claims, and rejects omitted, repeated or invented partition members.
+It shares the existing placement decoder, then delegates only the
+rescheduling feasibility and accounting checks to `verify.check-feasible`.
+The retained allocations become fixed room and portable-resource bookings.
+No code in the verifier calls the search; a feasible nonminimal shift
+passes, while a closure conflict or false shift total does not.
+The timetable's state limit is parsed but not spent. The result is a
+feasibility check against the supplied original, not an authenticity
+signature or proof of the report's solver counters/reasons.

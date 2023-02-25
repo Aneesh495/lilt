@@ -1,9 +1,10 @@
-provide: load-report end
+provide: load-report, load-closure-report end
 
 import either as E
 import json-structs as J
 import lilt-native as native
 import file("batch.arr") as batch
+import file("incident.arr") as incident
 import file("input.arr") as input
 
 type Result<a> = E.Either<String, a>
@@ -13,23 +14,34 @@ fun sorted(ids :: List<String>) -> List<String>:
     lam(a :: String, b :: String): a == b end)
 end
 
-fun placement(value :: J.JSON, path :: String, jobs :: List<batch.ResourceRequest>)
-    -> Result<batch.Placement>:
+data Claim:
+  | claim(item :: batch.Placement, resources :: List<String>)
+end
+
+fun read-claim(value :: J.JSON, path :: String) -> Result<Claim>:
   input.bind(input.object(value, path), lam(obj):
     input.bind(input.field(obj, "request_id", path, input.word), lam(id):
       input.bind(input.field(obj, "room_id", path, input.word), lam(room):
         input.bind(input.field(obj, "start_minute", path, input.whole), lam(start):
           input.bind(input.field(obj, "stop_minute", path, input.whole), lam(stop):
             input.bind(input.field(obj, "resources", path, input.words), lam(claims):
-              if sorted(claims) == sorted(batch.claims-for(id, jobs)):
-                E.right(batch.scheduled(id, room, start, stop))
-              else: E.left(path + ".resources: resource claims do not match schedule")
-              end
+              E.right(claim(batch.scheduled(id, room, start, stop), sorted(claims)))
             end)
           end)
         end)
       end)
     end)
+  end)
+end
+
+fun placement(value :: J.JSON, path :: String, jobs :: List<batch.ResourceRequest>)
+    -> Result<batch.Placement>:
+  input.bind(read-claim(value, path), lam(entry :: Claim):
+    item :: batch.Placement = entry.item
+    if entry.resources == sorted(batch.claims-for(item.request-id, jobs)):
+      E.right(item)
+    else: E.left(path + ".resources: resource claims do not match schedule")
+    end
   end)
 end
 
@@ -79,9 +91,66 @@ fun decode(value :: J.JSON, jobs :: List<batch.ResourceRequest>) -> Result<batch
   end)
 end
 
-fun load-report(path :: String, jobs :: List<batch.ResourceRequest>) -> Result<batch.Plan>:
+fun read-report(path :: String) -> Result<J.JSON>:
   cases (E.Either) native.attempt(lam(): native.read-text(path) end):
-    | left(text) => input.bind(input.read-json(text), lam(value): decode(value, jobs) end)
+    | left(text) => input.read-json(text)
     | right(_error) => E.left("unable to read report: " + path)
   end
+end
+
+fun load-report(path :: String, jobs :: List<batch.ResourceRequest>) -> Result<batch.Plan>:
+  input.bind(read-report(path), lam(value): decode(value, jobs) end)
+end
+
+fun claim-id(entry :: Claim) -> String:
+  item :: batch.Placement = entry.item
+  item.request-id
+end
+
+fun order-claims(answers :: List<Claim>) -> List<Claim>:
+  answers.sort-by(lam(a :: Claim, b :: Claim): claim-id(a) < claim-id(b) end,
+    lam(a :: Claim, b :: Claim): claim-id(a) == claim-id(b) end)
+end
+
+fun retained-claim(entry :: incident.Booking) -> Claim:
+  claim(batch.scheduled(entry.id, entry.room-id, entry.slot.start, entry.slot.stop),
+    sorted(entry.resources))
+end
+
+# Match the reported partition against the validated original, not against the solver's output.
+fun closure-plan(obj :: J.JSON, jobs :: List<batch.ResourceRequest>,
+    kept :: List<incident.Booking>) -> Result<batch.Plan>:
+  input.bind(input.object(obj, "$"), lam(fields):
+    input.bind(input.field(fields, "version", "$", input.whole), lam(version):
+      if version <> 4: E.left("unsupported room closure report version: " + num-to-string(version))
+      else:
+        input.bind(input.field(fields, "status", "$", input.word), lam(status):
+          if (status <> "complete") and (status <> "partial"):
+            E.left("$.status must be complete or partial")
+          else:
+            input.bind(input.field(fields, "displaced", "$", input.words), lam(displaced):
+              ids = jobs.map(lam(job :: batch.ResourceRequest): job.base.id end)
+              if sorted(displaced) <> sorted(ids):
+                E.left("$.displaced: displaced IDs do not match the original closure")
+              else:
+                input.bind(input.field(fields, "retained", "$", lam(raw, at):
+                  input.decode-array(raw, at, read-claim)
+                end), lam(reported :: List<Claim>):
+                  if order-claims(reported) <> order-claims(kept.map(retained-claim)):
+                    E.left("$.retained: retained allocations do not match the original timetable")
+                  else: input.field(fields, "plan", "$", lam(raw, at): plan(raw, at, status, jobs) end)
+                  end
+                end)
+              end
+            end)
+          end
+        end)
+      end
+    end)
+  end)
+end
+
+fun load-closure-report(path :: String, jobs :: List<batch.ResourceRequest>,
+    kept :: List<incident.Booking>) -> Result<batch.Plan>:
+  input.bind(read-report(path), lam(value): closure-plan(value, jobs, kept) end)
 end
