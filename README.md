@@ -292,6 +292,13 @@ booked for 10:05–10:25 is displaced by a 10:05–10:55 closure; the event
 can move to Birch at 10:40 once another meeting releases the shared
 camera. The briefing ending at 10:05 and cleanup starting at 10:55
 do not move. Run `sh tools/verify-room-closure.sh` to replay the example.
+For multiple incidents, the typed `incident.prepare-room-closures` entry
+point takes a nonempty list of `room-closure(room-id, interval)` values. It
+combines overlapping or touching closures in the same room, never across
+rooms. A booking is displaced at most once; all untouched bookings and their
+equipment claims stay fixed. The version 6 command-line timetable still
+accepts one closure. Run `sh tools/verify-room-closures.sh` for multi-room cases.
+
 Use the same path from the command line:
 
 ```sh

@@ -1,4 +1,4 @@
-provide: booked, ready, rejected, prepare-room-closure end
+provide: booked, ready, rejected, room-closure, prepare-room-closure, prepare-room-closures end
 provide-types *
 
 import file("repair.arr") as repair
@@ -10,6 +10,18 @@ import file("verify.arr") as verify
 data Booking:
   | booked(id :: String, room-id :: String, slot :: repair.Interval, window :: repair.Interval,
       attendees :: Number, equipment :: List<String>, resources :: List<String>)
+end
+
+data RoomClosure:
+  | room-closure(room-id :: String, interval :: repair.Interval)
+end
+
+data VenueClosures:
+  | closure-calendar(venue :: rooms.Room, outages :: List<repair.Interval>)
+end
+
+data Partition:
+  | partitioned(requests :: List<batch.ResourceRequest>, kept :: List<Booking>)
 end
 
 data Preparation:
@@ -28,12 +40,53 @@ fun placement-for(entry :: Booking) -> batch.Placement:
   batch.scheduled(entry.id, entry.room-id, entry.slot.start, entry.slot.stop)
 end
 
-fun reserve(room :: rooms.Room, closed :: String, interval :: repair.Interval,
-    retained :: List<Booking>) -> rooms.Room:
-  outage = if room.id == closed: [list: interval] else: empty end
+# Feed a sorted stream into a union with a single active interval. Adjacent
+# half-open closures have no usable gap, so coalescing them is lossless.
+fun collect-union(current :: repair.Interval, remaining :: List<repair.Interval>,
+    finished :: List<repair.Interval>) -> List<repair.Interval>:
+  cases (List) remaining:
+    | empty => link(current, finished).reverse()
+    | link(next, rest) =>
+      if next.start <= current.stop:
+        collect-union(repair.span(current.start, num-max(current.stop, next.stop)), rest, finished)
+      else:
+        collect-union(next, rest, link(current, finished))
+      end
+  end
+end
+
+fun outages-for(room :: rooms.Room, closures :: List<RoomClosure>) -> VenueClosures:
+  intervals = closures.filter(lam(closure :: RoomClosure): closure.room-id == room.id end)
+    .map(lam(closure :: RoomClosure): closure.interval end)
+    .sort-by(lam(a :: repair.Interval, b :: repair.Interval): a.start < b.start end,
+      lam(a :: repair.Interval, b :: repair.Interval): a.start == b.start end)
+  cases (List) intervals:
+    | empty => closure-calendar(room, empty)
+    | link(first, rest) => closure-calendar(room, collect-union(first, rest, empty))
+  end
+end
+
+# Each booking enters exactly one side, even if several closures hit it.
+fun partition-timetable(entries :: List<Booking>, calendars :: List<VenueClosures>,
+    requests :: List<batch.ResourceRequest>, kept :: List<Booking>) -> Partition:
+  cases (List) entries:
+    | empty => partitioned(requests.reverse(), kept.reverse())
+    | link(entry, rest) =>
+      displaced = calendars.any(lam(calendar :: VenueClosures):
+        (entry.room-id == calendar.venue.id) and
+          not(repair.fits(entry.slot.start, entry.slot.stop, calendar.outages))
+      end)
+      if displaced: partition-timetable(rest, calendars, link(request-for(entry), requests), kept)
+      else: partition-timetable(rest, calendars, requests, link(entry, kept))
+      end
+  end
+end
+
+fun reserve(calendar :: VenueClosures, retained :: List<Booking>) -> rooms.Room:
+  room = calendar.venue
   kept-slots = retained.filter(lam(entry :: Booking): entry.room-id == room.id end)
       .map(lam(entry :: Booking): entry.slot end)
-  rooms.venue(room.id, room.seats, room.equipment, room.blocked + outage + kept-slots)
+  rooms.venue(room.id, room.seats, room.equipment, room.blocked + calendar.outages + kept-slots)
 end
 
 fun held-equipment(entries :: List<Booking>) -> List<batch.ResourceBooking>:
@@ -47,28 +100,39 @@ end
 
 # The independent verifier checks the baseline before it is partitioned.
 # It prevents invalid source allocations being silently treated as capacity.
-fun prepare-room-closure(timetable :: List<Booking>, catalogue :: List<rooms.Room>,
-    bookings :: List<batch.ResourceBooking>, closed :: String, interval :: repair.Interval) -> Preparation:
-  if not(repair.valid-span(interval)): rejected("invalid closure interval")
-  else if not(catalogue.any(lam(room :: rooms.Room): room.id == closed end)):
-    rejected("unknown closed room: " + closed)
+fun prepare-room-closures(timetable :: List<Booking>, catalogue :: List<rooms.Room>,
+    bookings :: List<batch.ResourceBooking>, closures :: List<RoomClosure>) -> Preparation:
+  if is-empty(closures): rejected("no room closures")
+  else if closures.any(lam(c :: RoomClosure): not(repair.valid-span(c.interval)) end):
+    rejected("invalid closure interval")
   else:
-    ordered = timetable.sort-by(lam(a :: Booking, b :: Booking): a.id < b.id end,
-      lam(a :: Booking, b :: Booking): a.id == b.id end)
-    venues = catalogue.sort-by(lam(a :: rooms.Room, b :: rooms.Room): a.id < b.id end,
-      lam(a :: rooms.Room, b :: rooms.Room): a.id == b.id end)
-    base-plan = batch.solved(ordered.map(placement-for), empty, 0)
-    cases (verify.Verification) verify.check-feasible(base-plan, ordered.map(request-for),
-        venues, bookings):
-      | failed(reason) => rejected("invalid timetable: " + reason)
-      | feasible(_, _) =>
-        fun displaced(entry :: Booking) -> Boolean:
-          (entry.room-id == closed) and repair.overlaps(entry.slot.start, entry.slot.stop, interval)
+    unknown = closures.filter(lam(c :: RoomClosure):
+      not(catalogue.any(lam(room :: rooms.Room): room.id == c.room-id end))
+    end).map(lam(c :: RoomClosure): c.room-id end)
+      .sort-by(lam(a :: String, b :: String): a < b end, lam(a :: String, b :: String): a == b end)
+    cases (List) unknown:
+      | link(first, _) => rejected("unknown closed room: " + first)
+      | empty =>
+        ordered = timetable.sort-by(lam(a :: Booking, b :: Booking): a.id < b.id end,
+          lam(a :: Booking, b :: Booking): a.id == b.id end)
+        venues = catalogue.sort-by(lam(a :: rooms.Room, b :: rooms.Room): a.id < b.id end,
+          lam(a :: rooms.Room, b :: rooms.Room): a.id == b.id end)
+        base-plan = batch.solved(ordered.map(placement-for), empty, 0)
+        cases (verify.Verification) verify.check-feasible(base-plan, ordered.map(request-for),
+            venues, bookings):
+          | failed(reason) => rejected("invalid timetable: " + reason)
+          | feasible(_, _) =>
+            calendars = venues.map(lam(room :: rooms.Room): outages-for(room, closures) end)
+            separated = partition-timetable(ordered, calendars, empty, empty)
+            ready(separated.requests, separated.kept,
+              calendars.map(lam(calendar :: VenueClosures): reserve(calendar, separated.kept) end),
+              bookings + held-equipment(separated.kept))
         end
-        kept = ordered.filter(lam(entry :: Booking): not(displaced(entry)) end)
-        ready(ordered.filter(displaced).map(request-for), kept,
-          venues.map(lam(room :: rooms.Room): reserve(room, closed, interval, kept) end),
-          bookings + held-equipment(kept))
     end
   end
+end
+
+fun prepare-room-closure(timetable :: List<Booking>, catalogue :: List<rooms.Room>,
+    bookings :: List<batch.ResourceBooking>, closed :: String, interval :: repair.Interval) -> Preparation:
+  prepare-room-closures(timetable, catalogue, bookings, [list: room-closure(closed, interval)])
 end

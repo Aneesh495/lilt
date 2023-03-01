@@ -301,8 +301,9 @@ plan may be verified without rerunning the search.
 
 ## Room closure preparation
 
-`incident.prepare-room-closure` turns one incident against a full
-timetable into the existing resource-aware solver inputs.
+`incident.prepare-room-closures` translates one or more disruptions against
+a full timetable into the existing resource-aware solver inputs. The single
+closure entry point delegates to it with one typed room-closure value.
 
 ```text
 original timetable + rooms + fixed equipment reservations
@@ -311,7 +312,7 @@ original timetable + rooms + fixed equipment reservations
 independent feasibility check of the original allocation
       |
       v
-separate bookings intersecting the closure in the named room
+coalesce closure intervals per room; split the original timetable
       |
       +--> affected bookings become requests, preferred at original start
       |
@@ -321,8 +322,13 @@ separate bookings intersecting the closure in the named room
 existing planner runs on affected requests only
 ```
 
-The closure is itself a blocked interval on the named room, not removal
-of the room for the whole timetable. The same room may be selected
+A room closure adds an interval, not removal of the room for the
+whole timetable. After validating every closure, Lilt sorts each room's
+intervals by start and coalesces adjacent and overlapping intervals, while
+preserving real gaps. On a single traversal of the sorted timetable, each
+booking is kept or displaced based on its room's closure union. An empty
+list, an invalid interval, or an unknown room rejects the whole incident
+set before planning. The same room may be selected
 again after it reopens if it satisfies the request window. Booking and
 room IDs are ordered canonically before deriving requests and held
 slots. Existing immutable reservations are copied unchanged.
