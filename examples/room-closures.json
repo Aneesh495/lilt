@@ -1,0 +1,24 @@
+{
+  "version": 7,
+  "state_limit": 10000,
+  "closures": [
+    {"room_id": "Alder", "blocked": {"start": 615, "stop": 630}},
+    {"room_id": "Birch", "blocked": {"start": 609, "stop": 615}},
+    {"room_id": "Alder", "blocked": {"start": 605, "stop": 616}},
+    {"room_id": "Alder", "blocked": {"start": 630, "stop": 640}},
+    {"room_id": "Alder", "blocked": {"start": 650, "stop": 655}}
+  ],
+  "rooms": [
+    {"id": "Alder", "seats": 14, "equipment": ["screen"], "blocked": [{"start": 675, "stop": 690}]},
+    {"id": "Birch", "seats": 14, "equipment": ["screen"], "blocked": []},
+    {"id": "Cedar", "seats": 10, "equipment": [], "blocked": []}
+  ],
+  "timetable": [
+    {"id": "briefing", "room_id": "Alder", "slot": {"start": 580, "stop": 605}, "window": {"start": 580, "stop": 605}, "attendees": 8, "equipment": [], "resources": []},
+    {"id": "workshop", "room_id": "Alder", "slot": {"start": 605, "stop": 625}, "window": {"start": 605, "stop": 690}, "attendees": 8, "equipment": ["screen"], "resources": ["camera"]},
+    {"id": "cleanup", "room_id": "Alder", "slot": {"start": 655, "stop": 675}, "window": {"start": 655, "stop": 675}, "attendees": 8, "equipment": [], "resources": []},
+    {"id": "talk", "room_id": "Birch", "slot": {"start": 605, "stop": 615}, "window": {"start": 605, "stop": 615}, "attendees": 8, "equipment": ["screen"], "resources": []},
+    {"id": "filming", "room_id": "Cedar", "slot": {"start": 625, "stop": 640}, "window": {"start": 625, "stop": 640}, "attendees": 8, "equipment": [], "resources": ["camera"]}
+  ],
+  "equipment_bookings": [{"resource_id": "camera", "blocked": {"start": 660, "stop": 665}}]
+}

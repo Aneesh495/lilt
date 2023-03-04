@@ -338,11 +338,14 @@ baseline rather than inventing a displacement diagnosis for it.
 
 ### Room closure CLI boundary
 
-`src/incident-input.arr` decodes timetable input version 6 into typed
-bookings, reusing the existing decoders for rooms, intervals, and
-portable claims. Duration and preferred start are derived from the
-actual slot by `prepare-room-closure`, never read from a second set
-of scheduling fields. The CLI asks the existing resource planner for
+`src/incident-input.arr` decodes version 6's singular `closure` field
+and version 7's nonempty `closures` array into the same typed closure
+list. Separate singular and plural commands reject the wrong version;
+version 7 also rejects an ambiguous input containing both fields.
+Indexed errors identify invalid array members. The decoders for
+timetable entries, rooms, intervals, and portable claims are shared.
+Duration and preferred start are derived from the actual slot, never
+read from a second set of scheduling fields. The CLI asks the existing resource planner for
 an explained exact repair and reuses the independent verifier on the
 certified output before it reaches stdout.
 
@@ -357,8 +360,9 @@ the batch planner or the batch report verifier.
 
 ### Independent verification of a saved repair
 
-`verify-room-closure` decodes the original timetable and independently
-derives its retained allocations and displaced requests. The report parser
+`verify-room-closure` and `verify-room-closures` decode their respective
+original timetables and independently derive their retained allocations
+and displaced requests. The report parser
 canonicalizes both sets, compares the retained rows as complete typed
 claims, and rejects omitted, repeated or invented partition members.
 It shares the existing placement decoder, then delegates only the
