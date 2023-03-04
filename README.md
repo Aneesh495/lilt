@@ -296,8 +296,8 @@ For multiple incidents, the typed `incident.prepare-room-closures` entry
 point takes a nonempty list of `room-closure(room-id, interval)` values. It
 combines overlapping or touching closures in the same room, never across
 rooms. A booking is displaced at most once; all untouched bookings and their
-equipment claims stay fixed. The version 6 command-line timetable still
-accepts one closure. Run `sh tools/verify-room-closures.sh` for multi-room cases.
+equipment claims stay fixed. Run `sh tools/verify-room-closures.sh` for
+typed multi-room cases.
 
 Use the same path from the command line:
 
@@ -358,3 +358,28 @@ Existing commands and their wire versions are unchanged.
 `verify-batch-equipment` is for batch reports.
 Run `sh tools/verify-room-closure-cli.sh` for generation and
 `sh tools/verify-saved-closure-cli.sh` for saved-report checks.
+
+### Repair several simultaneous closures
+
+Use `repair-room-closures` with a version 7 timetable. This version
+replaces the singular `closure` field with a nonempty `closures` array.
+Each entry has the same `room_id` and `blocked` fields as the single
+closure. The other fields are unchanged. The whole request is rejected
+if any closure is invalid or names an unknown room.
+
+```sh
+# The example has a feasible partial repair, so the planner exits 3.
+sh tools/run-cli.sh lilt.jarr repair-room-closures examples/room-closures.json > joint-repair.json
+sh tools/run-cli.sh lilt.jarr verify-room-closures examples/room-closures.json joint-repair.json
+# Feasible: 1 rescheduled, 3 retained, total shift 35 minutes
+```
+
+In the example, closures in Alder overlap and touch; a separate closure
+affects Birch. The workshop moves to Birch at 10:40 after the camera is
+free, and Birch's fixed-time talk remains unplaced. Reordering closures
+does not change the result. Both commands use the same version 4 report
+and exit conventions as their single-closure counterparts. The plural
+verifier uses the original version 7 timetable to recompute feasibility,
+without search. The singular commands still require version 6.
+
+Run `sh tools/verify-room-closures-cli.sh` for the file-based coverage.

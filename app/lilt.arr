@@ -11,7 +11,7 @@ import file("../src/verify.arr") as verify
 import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -153,15 +153,22 @@ fun show-closure(result :: batch.ExplainedPlan, jobs :: List<batch.ResourceReque
   end
 end
 
-fun run-closure(path :: String) block:
+fun load-closure-schedule(path :: String, multiple :: Boolean)
+    -> E.Either<String, incident-input.ClosurePlan>:
+  if multiple: incident-input.load-closures(path)
+  else: incident-input.load-closure(path)
+  end
+end
+
+fun run-closure(path :: String, multiple :: Boolean) block:
   if not(regular-path(path)):
     show-json(batch-json.reject-closure(regular-path-error(path)))
   else:
-    cases (E.Either) incident-input.load-closure(path):
+    cases (E.Either) load-closure-schedule(path, multiple):
       | left(problem) => show-json(batch-json.reject-closure(problem))
       | right(plan) =>
-        cases (incident.Preparation) incident.prepare-room-closure(plan.timetable, plan.catalogue,
-            plan.bookings, plan.outage.room-id, plan.outage.blocked):
+        cases (incident.Preparation) incident.prepare-room-closures(plan.timetable, plan.catalogue,
+            plan.bookings, plan.outages):
           | rejected(reason) => show-json(batch-json.reject-closure(reason))
           | ready(jobs, retained, venues, bookings) =>
             show-closure(batch.explain-resource-plan(jobs, venues, bookings, plan.state-limit),
@@ -171,10 +178,10 @@ fun run-closure(path :: String) block:
   end
 end
 
-fun run-closure-args(rest :: List<String>) block:
+fun run-closure-args(rest :: List<String>, multiple :: Boolean) block:
   cases (List) rest:
     | link(path, tail) =>
-      if is-empty(tail): run-closure(path)
+      if is-empty(tail): run-closure(path, multiple)
       else: show-json(batch-json.reject-closure(usage))
       end
     | empty => show-json(batch-json.reject-closure(usage))
@@ -205,15 +212,15 @@ fun run-verification(schedule-path :: String, report-path :: String) block:
   end
 end
 
-fun verify-closure(schedule-path :: String, report-path :: String) block:
+fun verify-closure(schedule-path :: String, report-path :: String, multiple :: Boolean) block:
   if not(regular-path(schedule-path)): fail(regular-path-error(schedule-path))
   else if not(regular-path(report-path)): fail(regular-path-error(report-path))
   else:
-    cases (E.Either) incident-input.load-closure(schedule-path):
+    cases (E.Either) load-closure-schedule(schedule-path, multiple):
       | left(problem) => fail(problem)
       | right(schedule) =>
-        cases (incident.Preparation) incident.prepare-room-closure(schedule.timetable,
-            schedule.catalogue, schedule.bookings, schedule.outage.room-id, schedule.outage.blocked):
+        cases (incident.Preparation) incident.prepare-room-closures(schedule.timetable,
+            schedule.catalogue, schedule.bookings, schedule.outages):
           | rejected(reason) => fail(reason)
           | ready(jobs, retained, venues, bookings) =>
             cases (E.Either) report-input.load-closure-report(report-path, jobs, retained):
@@ -240,7 +247,8 @@ fun run-verification-args(command :: String, rest :: List<String>) block:
       cases (List) tail:
         | link(report-path, extra) =>
           if not(is-empty(extra)): fail(usage)
-          else if command == "verify-room-closure": verify-closure(schedule, report-path)
+          else if command == "verify-room-closure": verify-closure(schedule, report-path, false)
+          else if command == "verify-room-closures": verify-closure(schedule, report-path, true)
           else: run-verification(schedule, report-path)
           end
         | empty => fail(usage)
@@ -288,8 +296,10 @@ cases (List) args:
         print(usage + "\n")
         native.quit(0)
       end
-      | command == "repair-room-closure" then: run-closure-args(rest)
-      | (command == "verify-batch-equipment") or (command == "verify-room-closure") then:
+      | command == "repair-room-closure" then: run-closure-args(rest, false)
+      | command == "repair-room-closures" then: run-closure-args(rest, true)
+      | (command == "verify-batch-equipment") or (command == "verify-room-closure") or
+          (command == "verify-room-closures") then:
         run-verification-args(command, rest)
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
           (command == "plan-batch-equipment") then:
