@@ -383,3 +383,10 @@ verifier uses the original version 7 timetable to recompute feasibility,
 without search. The singular commands still require version 6.
 
 Run `sh tools/verify-room-closures-cli.sh` for the file-based coverage.
+
+For callers using the typed Pyret modules, `snapshot.apply-repair` turns a
+verified room-closure proposal into a fresh list of active bookings and a
+separate list of unplaced requests. A replacement keeps the original
+attendee count, scheduling window, and equipment requirements. Uncertified or
+inconsistent proposals yield no timetable. This is a library operation, not
+a new CLI command. Run `sh tools/verify-apply-repair.sh` for the typed checks.
