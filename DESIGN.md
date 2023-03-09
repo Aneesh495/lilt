@@ -373,3 +373,26 @@ passes, while a closure conflict or false shift total does not.
 The timetable's state limit is parsed but not spent. The result is a
 feasibility check against the supplied original, not an authenticity
 signature or proof of the report's solver counters/reasons.
+
+### Applying a typed repair
+
+`snapshot.apply-repair` consumes the original timetable, rooms, outside
+equipment reservations, closures, and typed proposed plan. It derives the
+incident partition from that original and checks the proposal independently
+before emitting any rows. It runs no search and accepts feasible partial or
+nonoptimal proposals, not provisional or invalid ones.
+
+After validation, a persistent ID index distinguishes replacements from
+omissions. The projection visits original bookings in booking-ID order.
+Retained bookings pass through unchanged. Replacements change only room
+and actual slot; the original window, attendees, required room equipment, and
+portable resource IDs survive. Omissions return as separate original
+booking records for follow-up, never as active allocations. Both lists are
+canonical even when the input or proposal arrives in another order.
+
+The output is data for the caller, not a write to a live timetable. Keep
+the original room catalogue and outside equipment calendar for subsequent
+operations; neither temporary closures nor their derived blocked slots
+become persistent state. The typed API does not decode a saved report.
+For a file, independently compare its original and retained claims before
+passing the parsed proposal to the typed projection.
