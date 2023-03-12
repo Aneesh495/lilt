@@ -396,3 +396,20 @@ operations; neither temporary closures nor their derived blocked slots
 become persistent state. The typed API does not decode a saved report.
 For a file, independently compare its original and retained claims before
 passing the parsed proposal to the typed projection.
+
+
+### Applying a saved report from the CLI
+
+`apply-room-closures` decodes a version 7 original and derives the
+displaced/retained partition. The existing version 4 report reader compares
+its claimed IDs, retained intervals and resource assignments with that
+partition. The typed projection then checks feasibility before the encoder
+writes any booking records. That second preparation keeps the typed
+projection safe for callers that do not use the CLI.
+
+The wire envelope identifies a separate versioned timetable snapshot.
+Only active booking rows can be used as a future incident's timetable;
+unplaced rows intentionally preserve their old slot for follow-up. Never
+interpret those rows as live reservations or the snapshot as a self-contained
+room and equipment calendar. Both input files are read-only, and failed
+checks produce diagnostics on stderr, not a partial write on stdout.
