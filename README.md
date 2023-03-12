@@ -384,9 +384,30 @@ without search. The singular commands still require version 6.
 
 Run `sh tools/verify-room-closures-cli.sh` for the file-based coverage.
 
-For callers using the typed Pyret modules, `snapshot.apply-repair` turns a
-verified room-closure proposal into a fresh list of active bookings and a
-separate list of unplaced requests. A replacement keeps the original
-attendee count, scheduling window, and equipment requirements. Uncertified or
-inconsistent proposals yield no timetable. This is a library operation, not
-a new CLI command. Run `sh tools/verify-apply-repair.sh` for the typed checks.
+### Turn a saved repair into a timetable
+
+```sh
+# Applying the partial example also exits 3, but writes a usable snapshot.
+sh tools/run-cli.sh lilt.jarr apply-room-closures examples/room-closures.json joint-repair.json > snapshot.json
+```
+
+Supply the original version 7 timetable and its saved version 4 report.
+The command checks both against the current inputs without rerunning the
+solver or modifying either file. It writes a `lilt-timetable-snapshot`
+version 1 JSON object to stdout: `timetable` contains active bookings,
+`unplaced` contains original records for requests that still need a slot,
+and `total_shift_minutes` is recalculated from the accepted placements.
+Both lists are ordered by booking ID. A moved booking keeps its original
+window, attendee count, and equipment requirements.
+
+A complete snapshot exits 0; a usable partial snapshot exits 3. Invalid,
+inconsistent, and uncertified reports exit 2 with a JSON reason on stderr
+and no snapshot on stdout. This checks feasibility, not optimality, report
+authenticity, or historical solver effort. Keep the original room catalogue
+and outside equipment reservations for the next incident. Temporary
+closures are not carried forward, and the snapshot is not itself a
+version 7 incident request.
+
+The typed entry point is `snapshot.apply-repair`.
+Run `sh tools/verify-apply-repair.sh` for typed checks and
+`sh tools/verify-apply-repair-cli.sh` for file-to-file checks.

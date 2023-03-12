@@ -1,9 +1,11 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot end
 provide-types *
 
 import lilt-native as native
 import file("batch.arr") as batch
 import file("incident.arr") as incident
+import file("repair.arr") as repair
+import file("snapshot.arr") as snapshot
 
 # The CLI owns which stream to use; this module owns its versioned wire format.
 data JsonReport:
@@ -136,4 +138,45 @@ fun encode-closure(result :: batch.ExplainedPlan, jobs :: List<batch.ResourceReq
           end))),
       field("retained", json-array(retained.map(retained-record))),
       field("omissions", json-array(result.omissions.map(omission-record)))])
+end
+
+
+# A snapshot is a distinct format, not a version 4 solver report or an
+# incident request. It contains bookings only, not the surrounding calendars.
+fun snapshot-object(status :: String, fields :: List<String>) -> String:
+  json-object([list: field("kind", native.json-quote("lilt-timetable-snapshot")),
+    field("version", "1"), field("status", native.json-quote(status))] + fields)
+end
+
+fun snapshot-span(item :: repair.Interval) -> String:
+  json-object([list: field("start", num-to-string(item.start)),
+    field("stop", num-to-string(item.stop))])
+end
+
+fun snapshot-booking(item :: incident.Booking) -> String:
+  json-object([list:
+    field("id", native.json-quote(item.id)),
+    field("room_id", native.json-quote(item.room-id)),
+    field("slot", snapshot-span(item.slot)),
+    field("window", snapshot-span(item.window)),
+    field("attendees", num-to-string(item.attendees)),
+    field("equipment", json-array(item.equipment.map(native.json-quote))),
+    field("resources", json-array(item.resources.map(native.json-quote)))])
+end
+
+fun reject-snapshot(reason :: String) -> JsonReport:
+  json-report(snapshot-object("invalid", [list: field("reason", native.json-quote(reason))]), 2)
+end
+
+fun encode-snapshot(projection :: snapshot.Projection) -> JsonReport:
+  cases (snapshot.Projection) projection:
+    | refused(reason) => reject-snapshot(reason)
+    | applied(bookings, unplaced, shift) =>
+      complete = is-empty(unplaced)
+      json-report(snapshot-object(if complete: "complete" else: "partial" end, [list:
+        field("total_shift_minutes", num-to-string(shift)),
+        field("timetable", json-array(bookings.map(snapshot-booking))),
+        field("unplaced", json-array(unplaced.map(snapshot-booking)))]),
+        if complete: 0 else: 3 end)
+  end
 end

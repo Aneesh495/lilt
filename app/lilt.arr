@@ -10,8 +10,9 @@ import file("../src/report-input.arr") as report-input
 import file("../src/verify.arr") as verify
 import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
+import file("../src/snapshot.arr") as snapshot
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -241,19 +242,52 @@ fun verify-closure(schedule-path :: String, report-path :: String, multiple :: B
   end
 end
 
+fun snapshot-error(reason :: String) block:
+  show-json(batch-json.reject-snapshot(reason))
+end
+
+fun apply-closures(schedule-path :: String, report-path :: String) block:
+  if not(regular-path(schedule-path)): snapshot-error(regular-path-error(schedule-path))
+  else if not(regular-path(report-path)): snapshot-error(regular-path-error(report-path))
+  else:
+    cases (E.Either) incident-input.load-closures(schedule-path):
+      | left(problem) => snapshot-error(problem)
+      | right(schedule) =>
+        cases (incident.Preparation) incident.prepare-room-closures(schedule.timetable,
+            schedule.catalogue, schedule.bookings, schedule.outages):
+          | rejected(reason) => snapshot-error(reason)
+          | ready(jobs, retained, _venues, _bookings) =>
+            cases (E.Either) report-input.load-closure-report(report-path, jobs, retained):
+              | left(problem) => snapshot-error(problem)
+              | right(plan) =>
+                show-json(batch-json.encode-snapshot(snapshot.apply-repair(schedule.timetable,
+                  schedule.catalogue, schedule.bookings, schedule.outages, plan)))
+            end
+        end
+    end
+  end
+end
+
+fun invalid-report-arguments(command :: String) block:
+  if command == "apply-room-closures": snapshot-error(usage)
+  else: fail(usage)
+  end
+end
+
 fun run-verification-args(command :: String, rest :: List<String>) block:
   cases (List) rest:
     | link(schedule, tail) =>
       cases (List) tail:
         | link(report-path, extra) =>
-          if not(is-empty(extra)): fail(usage)
+          if not(is-empty(extra)): invalid-report-arguments(command)
+          else if command == "apply-room-closures": apply-closures(schedule, report-path)
           else if command == "verify-room-closure": verify-closure(schedule, report-path, false)
           else if command == "verify-room-closures": verify-closure(schedule, report-path, true)
           else: run-verification(schedule, report-path)
           end
-        | empty => fail(usage)
+        | empty => invalid-report-arguments(command)
       end
-    | empty => fail(usage)
+    | empty => invalid-report-arguments(command)
   end
 end
 
@@ -299,7 +333,7 @@ cases (List) args:
       | command == "repair-room-closure" then: run-closure-args(rest, false)
       | command == "repair-room-closures" then: run-closure-args(rest, true)
       | (command == "verify-batch-equipment") or (command == "verify-room-closure") or
-          (command == "verify-room-closures") then:
+          (command == "verify-room-closures") or (command == "apply-room-closures") then:
         run-verification-args(command, rest)
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
           (command == "plan-batch-equipment") then:
