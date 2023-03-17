@@ -12,7 +12,7 @@ import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
 import file("../src/snapshot.arr") as snapshot
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -268,6 +268,22 @@ fun apply-closures(schedule-path :: String, report-path :: String) block:
   end
 end
 
+fun prepare-next-incident(incident-path :: String, snapshot-path :: String) block:
+  if not(regular-path(incident-path)): fail(regular-path-error(incident-path))
+  else if not(regular-path(snapshot-path)): fail(regular-path-error(snapshot-path))
+  else:
+    cases (E.Either) incident-input.load-next-incident(incident-path, snapshot-path):
+      | left(problem) => fail(problem)
+      | right(plan) =>
+        cases (incident.Preparation) incident.prepare-room-closures(plan.timetable,
+            plan.catalogue, plan.bookings, plan.outages):
+          | rejected(reason) => fail(reason)
+          | ready(_, _, _, _) => show-json(batch-json.encode-next-incident(plan))
+        end
+    end
+  end
+end
+
 fun invalid-report-arguments(command :: String) block:
   if command == "apply-room-closures": snapshot-error(usage)
   else: fail(usage)
@@ -280,6 +296,7 @@ fun run-verification-args(command :: String, rest :: List<String>) block:
       cases (List) tail:
         | link(report-path, extra) =>
           if not(is-empty(extra)): invalid-report-arguments(command)
+          else if command == "prepare-next-incident": prepare-next-incident(schedule, report-path)
           else if command == "apply-room-closures": apply-closures(schedule, report-path)
           else if command == "verify-room-closure": verify-closure(schedule, report-path, false)
           else if command == "verify-room-closures": verify-closure(schedule, report-path, true)
@@ -333,7 +350,8 @@ cases (List) args:
       | command == "repair-room-closure" then: run-closure-args(rest, false)
       | command == "repair-room-closures" then: run-closure-args(rest, true)
       | (command == "verify-batch-equipment") or (command == "verify-room-closure") or
-          (command == "verify-room-closures") or (command == "apply-room-closures") then:
+          (command == "verify-room-closures") or (command == "apply-room-closures") or
+          (command == "prepare-next-incident") then:
         run-verification-args(command, rest)
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
           (command == "plan-batch-equipment") then:

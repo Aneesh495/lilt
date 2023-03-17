@@ -411,3 +411,29 @@ version 7 incident request.
 The typed entry point is `snapshot.apply-repair`.
 Run `sh tools/verify-apply-repair.sh` for typed checks and
 `sh tools/verify-apply-repair-cli.sh` for file-to-file checks.
+
+### Reuse the timetable for a later incident
+
+For a new incident, provide an updated calendar of rooms, outside equipment
+reservations, and closures. This is the usual version 7 input without a
+`timetable` key, because that comes from the saved snapshot.
+
+```sh
+sh tools/run-cli.sh lilt.jarr prepare-next-incident examples/next-incident.json snapshot.json > next.json
+sh tools/run-cli.sh lilt.jarr repair-room-closures next.json > next-repair.json
+sh tools/run-cli.sh lilt.jarr verify-room-closures next.json next-repair.json
+```
+
+Preparing an incident does not search or alter either input. It checks the
+snapshot partition and validates the active timetable against the supplied
+calendar. On success it writes a normal version 7 incident file. On invalid
+input it exits 2 with a diagnostic, without writing any JSON to stdout.
+
+In the example the workshop returns to reopened Alder, starts at 10:05,
+and releases the camera exactly when the filming booking starts. The talk
+that was previously unplaced stays out of the active timetable. Keep the
+old snapshot if that talk still needs follow-up; preparing the next incident
+does not automatically reschedule previously omitted requests. This command
+checks the supplied schedule as data, not as proof of the snapshot's origin.
+
+Run `sh tools/verify-next-incident-cli.sh` for both incident cycles.

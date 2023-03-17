@@ -413,3 +413,20 @@ unplaced rows intentionally preserve their old slot for follow-up. Never
 interpret those rows as live reservations or the snapshot as a self-contained
 room and equipment calendar. Both input files are read-only, and failed
 checks produce diagnostics on stderr, not a partial write on stdout.
+
+### Chaining incidents without inheriting stale closures
+
+`prepare-next-incident` combines two explicit inputs. The version 7
+template supplies the new closures and the room and outside equipment
+calendars; it must not also provide its own timetable. A version 1 snapshot
+provides the active rows. Decoding both snapshot lists checks the status and
+the uniqueness of booking IDs across the partition, then only the active
+rows enter the ordinary incident decoder.
+
+The same baseline validation used by the planner checks those rows against
+the newly supplied calendars. The command emits the raw calendar, not the
+prepared or derived blocked slots, so a removed incident closure cannot
+leak into later repairs. Output is a standard version 7 input consumed
+unchanged by the planner, saved-report verifier and snapshot exporter.
+The archived omissions remain in the earlier snapshot; they are not
+reservations and are not optimized again automatically.

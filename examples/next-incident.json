@@ -1,0 +1,51 @@
+{
+  "version": 7,
+  "state_limit": 10000,
+  "closures": [
+    {
+      "room_id": "Birch",
+      "blocked": {
+        "start": 640,
+        "stop": 690
+      }
+    }
+  ],
+  "rooms": [
+    {
+      "id": "Alder",
+      "seats": 14,
+      "equipment": [
+        "screen"
+      ],
+      "blocked": [
+        {
+          "start": 675,
+          "stop": 690
+        }
+      ]
+    },
+    {
+      "id": "Birch",
+      "seats": 14,
+      "equipment": [
+        "screen"
+      ],
+      "blocked": []
+    },
+    {
+      "id": "Cedar",
+      "seats": 10,
+      "equipment": [],
+      "blocked": []
+    }
+  ],
+  "equipment_bookings": [
+    {
+      "resource_id": "camera",
+      "blocked": {
+        "start": 660,
+        "stop": 665
+      }
+    }
+  ]
+}

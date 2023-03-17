@@ -1,4 +1,4 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident end
 provide-types *
 
 import lilt-native as native
@@ -6,6 +6,8 @@ import file("batch.arr") as batch
 import file("incident.arr") as incident
 import file("repair.arr") as repair
 import file("snapshot.arr") as snapshot
+import file("incident-input.arr") as incident-input
+import file("rooms.arr") as rooms
 
 # The CLI owns which stream to use; this module owns its versioned wire format.
 data JsonReport:
@@ -179,4 +181,32 @@ fun encode-snapshot(projection :: snapshot.Projection) -> JsonReport:
         field("unplaced", json-array(unplaced.map(snapshot-booking)))]),
         if complete: 0 else: 3 end)
   end
+end
+
+fun room-record(room :: rooms.Room) -> String:
+  json-object([list:
+    field("id", native.json-quote(room.id)),
+    field("seats", num-to-string(room.seats)),
+    field("equipment", json-array(room.equipment.map(native.json-quote))),
+    field("blocked", json-array(room.blocked.map(snapshot-span)))])
+end
+
+fun outage-record(outage :: incident.RoomClosure) -> String:
+  json-object([list: field("room_id", native.json-quote(outage.room-id)),
+    field("blocked", snapshot-span(outage.interval))])
+end
+
+fun outside-record(hold :: batch.ResourceBooking) -> String:
+  json-object([list: field("resource_id", native.json-quote(hold.id)),
+    field("blocked", snapshot-span(hold.blocked))])
+end
+
+fun encode-next-incident(plan :: incident-input.ClosurePlan) -> JsonReport:
+  json-report(json-object([list:
+    field("version", "7"),
+    field("state_limit", num-to-string(plan.state-limit)),
+    field("closures", json-array(plan.outages.map(outage-record))),
+    field("rooms", json-array(plan.catalogue.map(room-record))),
+    field("timetable", json-array(plan.timetable.map(snapshot-booking))),
+    field("equipment_bookings", json-array(plan.bookings.map(outside-record)))]), 0)
 end
