@@ -1,4 +1,4 @@
-provide: load-closure, parse-closure, load-closures, parse-closures end
+provide: load-closure, parse-closure, load-closures, parse-closures, load-next-incident end
 provide-types *
 
 import either as E
@@ -106,16 +106,20 @@ fun closure-fields(obj :: Fields, multiple :: Boolean) -> Result<ClosurePlan>:
     end)
 end
 
+fun decode-closure-object(obj :: Fields, multiple :: Boolean) -> Result<ClosurePlan>:
+  input.bind(input.field(obj, "version", "$", input.whole), lam(version):
+      expected = if multiple: 7 else: 6 end
+      if version == expected: closure-fields(obj, multiple)
+      else:
+        name = if multiple: "multi-room closure" else: "room closure" end
+        E.left("unsupported " + name + " schedule version: " + num-to-string(version))
+      end
+    end)
+end
+
 fun decode-closure(value :: J.JSON, multiple :: Boolean) -> Result<ClosurePlan>:
   input.bind(input.object(value, "$"), lam(obj):
-      input.bind(input.field(obj, "version", "$", input.whole), lam(version):
-          expected = if multiple: 7 else: 6 end
-          if version == expected: closure-fields(obj, multiple)
-          else:
-            name = if multiple: "multi-room closure" else: "room closure" end
-            E.left("unsupported " + name + " schedule version: " + num-to-string(version))
-          end
-        end)
+      decode-closure-object(obj, multiple)
     end)
 end
 
@@ -133,4 +137,83 @@ end
 
 fun load-closures(path :: String) -> Result<ClosurePlan>:
   input.bind(input.read-schedule(path), parse-closures)
+end
+
+
+# Decode the archived requests to check the active/unplaced partition,
+# but do not add any of them to the next incident's room or equipment calendar.
+fun raw-json(value :: J.JSON, _path :: String) -> Result<J.JSON>:
+  E.right(value)
+end
+
+fun partition-problem(active :: List<incident.Booking>, unplaced :: List<incident.Booking>,
+    status :: String) -> Option<String>:
+  if ((status == "complete") and not(is-empty(unplaced))) or
+      ((status == "partial") and is-empty(unplaced)):
+    some("snapshot status does not match its unplaced records")
+  else:
+    all-rows :: List<incident.Booking> = active + unplaced
+    ids :: List<String> = all-rows.map(lam(entry :: incident.Booking): entry.id end)
+    no-ids :: SD.StringDict<Boolean> = SD.make-string-dict()
+    distinct = for fold(index from no-ids, id from ids):
+      index.set(id, true)
+    end
+    if distinct.count() <> ids.length(): some("snapshot contains duplicate booking IDs")
+    else: none
+    end
+  end
+end
+
+fun checked-snapshot-rows(obj :: Fields, status :: String) -> Result<J.JSON>:
+  input.bind(input.field(obj, "timetable", "snapshot", raw-json), lam(raw :: J.JSON):
+      input.bind(timetable(raw, "snapshot.timetable"), lam(active :: List<incident.Booking>):
+          input.bind(input.field(obj, "unplaced", "snapshot", timetable), lam(unplaced :: List<incident.Booking>):
+              cases (Option) partition-problem(active, unplaced, status):
+                | some(reason) => E.left(reason)
+                | none => E.right(raw)
+              end
+            end)
+        end)
+    end)
+end
+
+fun snapshot-rows(value :: J.JSON) -> Result<J.JSON>:
+  input.bind(input.object(value, "snapshot"), lam(obj):
+      input.bind(input.field(obj, "kind", "snapshot", input.word), lam(kind):
+          input.bind(input.field(obj, "version", "snapshot", input.whole), lam(version):
+              input.bind(input.field(obj, "status", "snapshot", input.word), lam(status):
+                  if (kind <> "lilt-timetable-snapshot") or (version <> 1):
+                    E.left("expected a version 1 Lilt timetable snapshot")
+                  else if (status <> "complete") and (status <> "partial"):
+                    E.left("snapshot status must be complete or partial")
+                  else: checked-snapshot-rows(obj, status)
+                  end
+                end)
+            end)
+        end)
+    end)
+end
+
+fun combine-incident(template-json :: J.JSON, snapshot-json :: J.JSON) -> Result<ClosurePlan>:
+  input.bind(input.object(template-json, "$"), lam(template):
+      cases (Option) template.get("timetable"):
+        | some(_) => E.left("next incident must omit timetable; the snapshot supplies it")
+        | none =>
+          input.bind(snapshot-rows(snapshot-json), lam(rows):
+              decode-closure-object(template.set("timetable", rows), true)
+            end)
+      end
+    end)
+end
+
+fun load-next-incident(incident-path :: String, snapshot-path :: String) -> Result<ClosurePlan>:
+  input.bind(input.read-schedule(incident-path), lam(template):
+      input.bind(input.read-json(template), lam(template-json):
+          input.bind(input.read-schedule(snapshot-path), lam(snapshot):
+              input.bind(input.read-json(snapshot), lam(snapshot-json):
+                  combine-incident(template-json, snapshot-json)
+                end)
+            end)
+        end)
+    end)
 end
