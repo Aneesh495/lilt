@@ -430,3 +430,21 @@ leak into later repairs. Output is a standard version 7 input consumed
 unchanged by the planner, saved-report verifier and snapshot exporter.
 The archived omissions remain in the earlier snapshot; they are not
 reservations and are not optimized again automatically.
+
+### Opt-in retry of deferred requests
+
+The retry API takes an existing typed snapshot and an explicit list of
+IDs to reconsider during the next closure. It checks that booking IDs
+are unique across the snapshot and that each selected ID occurs only
+once and belongs to its deferred list. Active slots alone are passed
+through incident preparation, so neither a selected nor an unselected
+omission can block space or equipment in the baseline.
+
+The chosen entries become requests with their original duration,
+preferred start, window, attendee count, and required equipment. Jobs
+are ordered by ID regardless of selection order. The materializer sees
+only active entries and selected rows; the verified plan must account
+for every selected row before they can become reservations. Unselected
+rows are carried separately and reunited in the next snapshot with any
+new omissions. The shift accounts for the current solve only. The
+version 7 and snapshot wire formats are unchanged.

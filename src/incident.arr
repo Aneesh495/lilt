@@ -1,4 +1,4 @@
-provide: booked, ready, rejected, room-closure, prepare-room-closure, prepare-room-closures end
+provide: booked, ready, rejected, room-closure, prepare-room-closure, prepare-room-closures, request-for end
 provide-types *
 
 import file("repair.arr") as repair

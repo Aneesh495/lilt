@@ -437,3 +437,16 @@ does not automatically reschedule previously omitted requests. This command
 checks the supplied schedule as data, not as proof of the snapshot's origin.
 
 Run `sh tools/verify-next-incident-cli.sh` for both incident cycles.
+
+The typed API also supports deliberate retry of deferred requests during
+a later incident. Pass their IDs to `snapshot.prepare-retries`, solve its
+returned requests with the supplied room and equipment calendars, and
+pass the result to `snapshot.apply-retries`. It rechecks every returned
+placement. Unknown and repeated IDs are rejected. A request that is not
+selected, or still has no opening, remains deferred. A previously
+assigned room need not still exist: the old slot informs the preferred
+start but is not a reservation.
+
+This API does not change the existing CLI formats. Run
+`sh tools/verify-retry-repair.sh` to replay a failed and then successful
+retry against different equipment calendars.
