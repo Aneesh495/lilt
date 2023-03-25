@@ -438,15 +438,33 @@ checks the supplied schedule as data, not as proof of the snapshot's origin.
 
 Run `sh tools/verify-next-incident-cli.sh` for both incident cycles.
 
-The typed API also supports deliberate retry of deferred requests during
-a later incident. Pass their IDs to `snapshot.prepare-retries`, solve its
-returned requests with the supplied room and equipment calendars, and
-pass the result to `snapshot.apply-retries`. It rechecks every returned
-placement. Unknown and repeated IDs are rejected. A request that is not
-selected, or still has no opening, remains deferred. A previously
-assigned room need not still exist: the old slot informs the preferred
-start but is not a reservation.
+### Retry named deferred meetings
 
-This API does not change the existing CLI formats. Run
-`sh tools/verify-retry-repair.sh` to replay a failed and then successful
-retry against different equipment calendars.
+Use a version 8 incident, without `timetable`, with a nonempty
+`retry_ids` array naming rows from the snapshot's `unplaced` list.
+Do not add this field to the ordinary version 7 incident.
+
+```sh
+sh tools/run-cli.sh lilt.jarr repair-room-closures-with-retries \
+  examples/retry-incident.json snapshot.json > retry-report.json
+```
+
+In this example the deferred talk can use Alder at 10:05 while the workshop
+moves to an earlier slot in Birch. The command checks placements against the
+new calendars. It writes a version 5 report with separate `displaced`,
+`retried`, and `deferred_not_selected` ID arrays. `plan.unplaced` lists
+only jobs attempted in this search. Exit 0 means those jobs all fit, not that
+the entire earlier backlog is gone. Exit 3 means some attempted jobs remain
+unplaced, 2 rejects invalid inputs, and 4 means the search budget ran out
+without a certified plan. Exits 2 and 4 report JSON on stderr; the two
+input files are unchanged.
+
+This CLI command only plans. Keep the original snapshot; the ordinary
+version 4 report verifier and snapshot exporter do not accept a version 5
+retry report. For typed integrations, use `snapshot.prepare-retries`
+and `snapshot.apply-retries` to independently check the plan and carry
+forward omitted rows. The old room may no longer exist; the old slot
+guides the preferred start but reserves nothing.
+
+Run `sh tools/verify-retry-incident-cli.sh` for file-to-file checks and
+`sh tools/verify-retry-repair.sh` for typed preparation and application.

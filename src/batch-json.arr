@@ -1,4 +1,4 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure end
 provide-types *
 
 import lilt-native as native
@@ -138,6 +138,30 @@ fun encode-closure(result :: batch.ExplainedPlan, jobs :: List<batch.ResourceReq
     [list: field("displaced", json-array(jobs.map(lam(job):
             native.json-quote(job.base.id)
           end))),
+      field("retained", json-array(retained.map(retained-record))),
+      field("omissions", json-array(result.omissions.map(omission-record)))])
+end
+
+
+fun reject-retry-closure(reason :: String) -> JsonReport:
+  reject-with("5", reason)
+end
+
+fun sorted-ids(ids :: List<String>) -> List<String>:
+  ids.sort-by(lam(a :: String, b :: String): a < b end, lam(a :: String, b :: String): a == b end)
+end
+
+fun encode-retry-closure(result :: batch.ExplainedPlan, jobs :: List<batch.ResourceRequest>,
+    retained :: List<incident.Booking>, retry-ids :: List<String>,
+    deferred :: List<incident.Booking>) -> JsonReport:
+  displaced = jobs.map(lam(job :: batch.ResourceRequest): job.base.id end).filter(
+    lam(id :: String): not(retry-ids.member(id)) end)
+  untouched = sorted-ids(deferred.map(lam(row :: incident.Booking): row.id end))
+  encode-with("5", result.report,
+    lam(item :: batch.Placement): placement-with-claims(item, jobs) end,
+    [list: field("displaced", json-array(displaced.map(native.json-quote))),
+      field("retried", json-array(sorted-ids(retry-ids).map(native.json-quote))),
+      field("deferred_not_selected", json-array(untouched.map(native.json-quote))),
       field("retained", json-array(retained.map(retained-record))),
       field("omissions", json-array(result.omissions.map(omission-record)))])
 end
