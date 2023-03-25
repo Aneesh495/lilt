@@ -448,3 +448,11 @@ for every selected row before they can become reservations. Unselected
 rows are carried separately and reunited in the next snapshot with any
 new omissions. The shift accounts for the current solve only. The
 version 7 and snapshot wire formats are unchanged.
+
+The planning CLI takes a version 8 template and the separate version 1
+snapshot. It checks both partitions, then decodes the shared calendar using
+only the active rows. Version 5 reports separate incident displacements,
+explicit retries, and the untouched deferred queue. Exhausted searches
+emit no plan. Existing version 4 verifiers and snapshot writers cannot
+accept these reports; a separate retry-aware consumer must reconstruct
+the exact selected jobs before applying a saved plan.

@@ -1,8 +1,9 @@
-provide: load-closure, parse-closure, load-closures, parse-closures, load-next-incident end
+provide: load-closure, parse-closure, load-closures, parse-closures, load-next-incident, load-retry-incident end
 provide-types *
 
 import either as E
 import json-structs as J
+import file("snapshot.arr") as snapshot
 import string-dict as SD
 import file("input.arr") as input
 import file("batch.arr") as batch
@@ -16,6 +17,14 @@ type Fields = SD.StringDict<J.JSON>
 data ClosurePlan:
   | closure-plan(timetable :: List<incident.Booking>, catalogue :: List<rooms.Room>,
       bookings :: List<batch.ResourceBooking>, outages :: List<incident.RoomClosure>, state-limit :: Number)
+end
+
+data SnapshotRows:
+  | snapshot-data(raw-active :: J.JSON, active :: List<incident.Booking>, deferred :: List<incident.Booking>)
+end
+
+data RetryIncident:
+  | retry-incident(calendar :: ClosurePlan, previous :: snapshot.Projection, retry-ids :: List<String>)
 end
 
 fun decode-outage(value :: J.JSON, path :: String) -> Result<incident.RoomClosure>:
@@ -107,6 +116,13 @@ fun closure-fields(obj :: Fields, multiple :: Boolean) -> Result<ClosurePlan>:
 end
 
 fun decode-closure-object(obj :: Fields, multiple :: Boolean) -> Result<ClosurePlan>:
+  if obj.has-key("retry_ids"):
+    E.left("retry_ids require a version 8 retry incident and a saved snapshot")
+  else: decode-ordinary-closure(obj, multiple)
+  end
+end
+
+fun decode-ordinary-closure(obj :: Fields, multiple :: Boolean) -> Result<ClosurePlan>:
   input.bind(input.field(obj, "version", "$", input.whole), lam(version):
       expected = if multiple: 7 else: 6 end
       if version == expected: closure-fields(obj, multiple)
@@ -164,20 +180,20 @@ fun partition-problem(active :: List<incident.Booking>, unplaced :: List<inciden
   end
 end
 
-fun checked-snapshot-rows(obj :: Fields, status :: String) -> Result<J.JSON>:
+fun checked-snapshot-rows(obj :: Fields, status :: String) -> Result<SnapshotRows>:
   input.bind(input.field(obj, "timetable", "snapshot", raw-json), lam(raw :: J.JSON):
       input.bind(timetable(raw, "snapshot.timetable"), lam(active :: List<incident.Booking>):
           input.bind(input.field(obj, "unplaced", "snapshot", timetable), lam(unplaced :: List<incident.Booking>):
               cases (Option) partition-problem(active, unplaced, status):
                 | some(reason) => E.left(reason)
-                | none => E.right(raw)
+                | none => E.right(snapshot-data(raw, active, unplaced))
               end
             end)
         end)
     end)
 end
 
-fun snapshot-rows(value :: J.JSON) -> Result<J.JSON>:
+fun snapshot-rows(value :: J.JSON) -> Result<SnapshotRows>:
   input.bind(input.object(value, "snapshot"), lam(obj):
       input.bind(input.field(obj, "kind", "snapshot", input.word), lam(kind):
           input.bind(input.field(obj, "version", "snapshot", input.whole), lam(version):
@@ -200,20 +216,65 @@ fun combine-incident(template-json :: J.JSON, snapshot-json :: J.JSON) -> Result
         | some(_) => E.left("next incident must omit timetable; the snapshot supplies it")
         | none =>
           input.bind(snapshot-rows(snapshot-json), lam(rows):
-              decode-closure-object(template.set("timetable", rows), true)
+              decode-closure-object(template.set("timetable", rows.raw-active), true)
             end)
       end
     end)
 end
 
-fun load-next-incident(incident-path :: String, snapshot-path :: String) -> Result<ClosurePlan>:
+fun load-pair<a>(incident-path :: String, snapshot-path :: String,
+    decode :: (J.JSON, J.JSON -> Result<a>)) -> Result<a>:
   input.bind(input.read-schedule(incident-path), lam(template):
       input.bind(input.read-json(template), lam(template-json):
-          input.bind(input.read-schedule(snapshot-path), lam(snapshot):
-              input.bind(input.read-json(snapshot), lam(snapshot-json):
-                  combine-incident(template-json, snapshot-json)
+          input.bind(input.read-schedule(snapshot-path), lam(saved):
+              input.bind(input.read-json(saved), lam(saved-json):
+                  decode(template-json, saved-json)
                 end)
             end)
         end)
     end)
+end
+
+fun load-next-incident(incident-path :: String, snapshot-path :: String) -> Result<ClosurePlan>:
+  load-pair(incident-path, snapshot-path, combine-incident)
+end
+
+fun nonempty-ids(value :: J.JSON, path :: String) -> Result<List<String>>:
+  input.bind(input.words(value, path), lam(ids):
+      if is-empty(ids): E.left(path + " must contain at least one ID")
+      else: E.right(ids)
+      end
+    end)
+end
+
+fun decode-retry-calendar(template :: Fields, saved :: J.JSON, ids :: List<String>) -> Result<RetryIncident>:
+  if template.has-key("closure"):
+    E.left("version 8 must not include the singular closure field")
+  else:
+    input.bind(snapshot-rows(saved), lam(rows):
+        # Decode the shared calendar shape using only active reservations.
+        input.bind(closure-fields(template.set("timetable", rows.raw-active), true), lam(calendar):
+            E.right(retry-incident(calendar, snapshot.applied(rows.active, rows.deferred, 0), ids))
+          end)
+      end)
+  end
+end
+
+fun combine-retry-incident(spec :: J.JSON, saved :: J.JSON) -> Result<RetryIncident>:
+  input.bind(input.object(spec, "$"), lam(template):
+      input.bind(input.field(template, "version", "$", input.whole), lam(version):
+          if version <> 8: E.left("expected a version 8 retry incident")
+          else if template.has-key("timetable"):
+            E.left("retry incident must omit timetable; the snapshot supplies it")
+          else:
+            input.bind(input.field(template, "retry_ids", "$", nonempty-ids), lam(ids):
+                decode-retry-calendar(template, saved, ids)
+              end)
+          end
+        end)
+    end)
+end
+
+fun load-retry-incident(incident-path :: String, snapshot-path :: String) -> Result<RetryIncident>:
+  load-pair(incident-path, snapshot-path, combine-retry-incident)
 end
