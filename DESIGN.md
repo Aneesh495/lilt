@@ -454,5 +454,12 @@ snapshot. It checks both partitions, then decodes the shared calendar using
 only the active rows. Version 5 reports separate incident displacements,
 explicit retries, and the untouched deferred queue. Exhausted searches
 emit no plan. Existing version 4 verifiers and snapshot writers cannot
-accept these reports; a separate retry-aware consumer must reconstruct
-the exact selected jobs before applying a saved plan.
+accept these reports. The retry verifier and snapshot writer reconstruct
+the exact job and retained-allocation partitions from the same inputs,
+including the untouched deferred IDs. They reject duplicate, missing,
+or misclassified IDs, mismatched claims, and uncertified results without
+rerunning search. The typed materializer independently checks feasibility
+and recomputes shift before promoting placements to reservations. The
+snapshot's status reflects the entire deferred queue; the report's status
+reflects only the attempted jobs. Effort counters and omission explanations
+are not used as evidence of feasibility or optimality.

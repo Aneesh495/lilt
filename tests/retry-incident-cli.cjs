@@ -120,4 +120,113 @@ const missing = output(2, "repair-room-closures-with-retries", write("valid.json
   path.join(scratch, "missing.json"));
 assert.equal(missing.version, 5);
 assert.match(missing.reason, /not a readable regular file/);
+const verify = "verify-room-closures-with-retries";
+const apply = "apply-room-closures-with-retries";
+
+function savedRun(command, incident, saved, report) {
+  const values = [incident, saved, report];
+  const files = values.map((value, i) => write(`saved-input-${i}.json`, value));
+  const result = run(command, ...files);
+  for (let i = 0; i < files.length; i++) {
+    assert.equal(fs.readFileSync(files[i], "utf8"), JSON.stringify(values[i]));
+  }
+  checks++;
+  return result;
+}
+
+function verifySaved(incident, saved, report) {
+  const result = savedRun(verify, incident, saved, report);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  return result.stdout;
+}
+
+function applySaved(code, incident, saved, report) {
+  const result = savedRun(apply, incident, saved, report);
+  assert.equal(result.status, code, result.stderr);
+  assert.equal(result.stderr, "");
+  const projection = JSON.parse(result.stdout);
+  assert.equal(projection.kind, "lilt-timetable-snapshot");
+  assert.equal(projection.version, 1);
+  return projection;
+}
+
+const noSearch = {...spec, state_limit: 1};
+assert.match(verifySaved(noSearch, previous, solved), /2 rescheduled, 3 retained, total shift 35 minutes/);
+const next = applySaved(3, noSearch, previous, solved);
+assert.equal(next.status, "partial");
+assert.equal(next.total_shift_minutes, 35);
+assert.deepEqual(next.unplaced, [previous.unplaced.find(row => row.id === "another-talk")]);
+const talk = next.timetable.find(row => row.id === "talk");
+assert.equal(talk.room_id, "Alder");
+assert.deepEqual(talk.slot, {start:605, stop:615});
+assert.deepEqual(talk.window, previous.unplaced[0].window);
+for (const id of ["briefing", "cleanup", "filming"]) {
+  assert.deepEqual(next.timetable.find(row => row.id === id), previous.timetable.find(row => row.id === id));
+}
+
+const oneDeferred = {...previous, unplaced:[previous.unplaced[0]]};
+const complete = plan(0, spec, oneDeferred);
+const completeSnapshot = applySaved(0, spec, oneDeferred, complete);
+assert.equal(completeSnapshot.status, "complete");
+assert.deepEqual(completeSnapshot.unplaced, []);
+assert.deepEqual(completeSnapshot.timetable, next.timetable);
+const later = applySaved(3, stillClosed, previous, partial);
+assert.deepEqual(later.unplaced.map(row => row.id), ["another-talk", "talk", "workshop"]);
+assert.match(verifySaved(stillClosed, previous, partial), /0 rescheduled, 3 retained, total shift 0 minutes/);
+
+const nextTemplate = {...template, closures:[{room_id:"Cedar", blocked:{start:1, stop:2}}]};
+const prepared = output(0, "prepare-next-incident", write("third.json", nextTemplate), write("third-snapshot.json", next));
+assert(prepared.timetable.some(row => row.id === "talk"));
+assert(!prepared.timetable.some(row => row.id === "another-talk"));
+
+function altered(report, edit) {
+  const copy = structuredClone(report);
+  edit(copy);
+  return copy;
+}
+
+function refused(report, reason, incident = spec, saved = previous) {
+  const verification = savedRun(verify, incident, saved, report);
+  assert.equal(verification.status, 2, verification.stdout);
+  assert.equal(verification.stdout, "");
+  assert.match(verification.stderr, reason);
+  const application = savedRun(apply, incident, saved, report);
+  assert.equal(application.status, 2, application.stdout);
+  assert.equal(application.stdout, "");
+  const error = JSON.parse(application.stderr);
+  assert.equal(error.kind, "lilt-timetable-snapshot");
+  assert.equal(error.status, "invalid");
+  assert.match(error.reason, reason);
+}
+
+refused(exhausted, /status must be complete or partial/);
+refused(altered(solved, r => r.version = 4), /unsupported retry report version: 4/);
+refused(altered(solved, r => r.retried = ["another-talk"]), /retried.*do not match/);
+refused(altered(solved, r => r.retried.push("talk")), /retried.*do not match/);
+refused(altered(solved, r => r.displaced.push("talk")), /displaced.*do not match/);
+refused(altered(solved, r => r.deferred_not_selected = []), /deferred_not_selected.*do not match/);
+refused(altered(solved, r => r.retained[0].start_minute++), /retained.*do not match/);
+refused(altered(solved, r => r.plan.placements[1].resources = []), /resource claims do not match/);
+refused(altered(solved, r => r.plan.placements[0].request_id = "another-talk"), /unknown request: another-talk/);
+refused(altered(solved, r => r.plan.placements.shift()), /missing request: talk/);
+refused(altered(solved, r => r.plan.placements[0].room_id = "Birch"), /room overlap/);
+refused(altered(solved, r => r.plan.total_shift_minutes++), /reported shift does not match/);
+refused(altered(solved, r => r.status = "partial"), /does not match the unplaced list/);
+refused(solved, /fixed equipment booking conflicts with workshop/,
+  {...spec, equipment_bookings:[...spec.equipment_bookings,
+    {resource_id:"camera", blocked:{start:605, stop:606}}]});
+refused(solved, /retried.*do not match/, {...spec, retry_ids:["another-talk"]});
+
+const missingSaved = run(apply, write("request.json", spec), write("snapshot.json", previous),
+  path.join(scratch, "missing-report.json"));
+assert.equal(missingSaved.status, 2);
+assert.equal(missingSaved.stdout, "");
+assert.match(JSON.parse(missingSaved.stderr).reason, /not a readable regular file/);
+const extra = run(verify, write("request.json", spec), write("snapshot.json", previous),
+  write("report.json", solved), "unexpected");
+assert.equal(extra.status, 2);
+assert.equal(extra.stdout, "");
+assert.match(extra.stderr, /Usage: lilt/);
+checks += 2;
 console.log(`Passed ${checks} deferred retry CLI checks`);

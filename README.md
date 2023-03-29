@@ -459,12 +459,31 @@ unplaced, 2 rejects invalid inputs, and 4 means the search budget ran out
 without a certified plan. Exits 2 and 4 report JSON on stderr; the two
 input files are unchanged.
 
-This CLI command only plans. Keep the original snapshot; the ordinary
-version 4 report verifier and snapshot exporter do not accept a version 5
-retry report. For typed integrations, use `snapshot.prepare-retries`
-and `snapshot.apply-retries` to independently check the plan and carry
-forward omitted rows. The old room may no longer exist; the old slot
-guides the preferred start but reserves nothing.
+Verify and apply the saved report using the same two inputs. Write the
+new snapshot to a different path so shell redirection cannot overwrite
+an input before Lilt reads it.
+
+```sh
+sh tools/run-cli.sh lilt.jarr verify-room-closures-with-retries \
+  examples/retry-incident.json snapshot.json retry-report.json
+sh tools/run-cli.sh lilt.jarr apply-room-closures-with-retries \
+  examples/retry-incident.json snapshot.json retry-report.json > retry-snapshot.json
+```
+
+Neither command reruns the search. Both derive the original displacements
+and the selected and unselected deferred IDs, verify every retained and
+new placement, and recompute the shift. Verification exits 0 for a
+feasible report even if it only placed some of the attempted jobs. Apply
+writes a version 1 snapshot: it exits 0 if no meetings are deferred, or
+3 if any remain, including previously deferred meetings you didn't select.
+An invalid or uncertified report exits 2 without writing a new snapshot.
+The verification checks feasibility and consistency, not optimality or
+report authenticity. Use the retry-aware commands for version 5 reports;
+the ordinary version 4 commands intentionally reject them.
+
+The old room may no longer exist; the old slot guides the preferred start
+but reserves nothing. For integrations, see `snapshot.prepare-retries`
+and `snapshot.apply-retries`.
 
 Run `sh tools/verify-retry-incident-cli.sh` for file-to-file checks and
 `sh tools/verify-retry-repair.sh` for typed preparation and application.

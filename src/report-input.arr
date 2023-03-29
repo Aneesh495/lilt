@@ -1,7 +1,8 @@
-provide: load-report, load-closure-report end
+provide: load-report, load-closure-report, load-retry-report end
 
 import either as E
 import json-structs as J
+import string-dict as SD
 import lilt-native as native
 import file("batch.arr") as batch
 import file("incident.arr") as incident
@@ -153,4 +154,61 @@ end
 fun load-closure-report(path :: String, jobs :: List<batch.ResourceRequest>,
     kept :: List<incident.Booking>) -> Result<batch.Plan>:
   input.bind(read-report(path), lam(value): closure-plan(value, jobs, kept) end)
+end
+
+
+fun match-ids(fields :: SD.StringDict<J.JSON>, name :: String, expected :: List<String>) -> Result<Boolean>:
+  input.bind(input.field(fields, name, "$", input.words), lam(ids):
+      # Sorting preserves duplicates. A repeated ID cannot compare equal to
+      # the exact partition derived from the validated schedule and snapshot.
+      if sorted(ids) == sorted(expected): E.right(true)
+      else: E.left("$." + name + ": IDs do not match the retry incident")
+      end
+    end)
+end
+
+fun read-retry-plan(fields :: SD.StringDict<J.JSON>, status :: String,
+    jobs :: List<batch.ResourceRequest>, kept :: List<incident.Booking>,
+    ids :: List<String>, deferred :: List<incident.Booking>) -> Result<batch.Plan>:
+  displaced = jobs.map(lam(job :: batch.ResourceRequest): job.base.id end).filter(
+    lam(id :: String): not(ids.member(id)) end)
+  untouched = deferred.map(lam(row :: incident.Booking): row.id end)
+  input.bind(match-ids(fields, "retried", ids), lam(_retried):
+      input.bind(match-ids(fields, "displaced", displaced), lam(_displaced):
+          input.bind(match-ids(fields, "deferred_not_selected", untouched), lam(_deferred):
+              input.bind(input.field(fields, "retained", "$", lam(raw, at):
+                  input.decode-array(raw, at, read-claim)
+                end), lam(reported :: List<Claim>):
+                  if order-claims(reported) <> order-claims(kept.map(retained-claim)):
+                    E.left("$.retained: retained allocations do not match the original timetable")
+                  else: input.field(fields, "plan", "$", lam(raw, at): plan(raw, at, status, jobs) end)
+                  end
+                end)
+            end)
+        end)
+    end)
+end
+
+fun decode-retry-report(value :: J.JSON, jobs :: List<batch.ResourceRequest>,
+    kept :: List<incident.Booking>, ids :: List<String>, deferred :: List<incident.Booking>)
+    -> Result<batch.Plan>:
+  input.bind(input.object(value, "$"), lam(fields):
+      input.bind(input.field(fields, "version", "$", input.whole), lam(version):
+          if version <> 5: E.left("unsupported retry report version: " + num-to-string(version))
+          else:
+            input.bind(input.field(fields, "status", "$", input.word), lam(status):
+                if (status == "complete") or (status == "partial"):
+                  read-retry-plan(fields, status, jobs, kept, ids, deferred)
+                else: E.left("$.status must be complete or partial")
+                end
+              end)
+          end
+        end)
+    end)
+end
+
+fun load-retry-report(path :: String, jobs :: List<batch.ResourceRequest>,
+    kept :: List<incident.Booking>, ids :: List<String>, deferred :: List<incident.Booking>)
+    -> Result<batch.Plan>:
+  input.bind(read-report(path), lam(value): decode-retry-report(value, jobs, kept, ids, deferred) end)
 end
