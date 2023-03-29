@@ -12,7 +12,7 @@ import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
 import file("../src/snapshot.arr") as snapshot
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -319,6 +319,74 @@ fun repair-with-retries(incident-path :: String, snapshot-path :: String) block:
   end
 end
 
+fun retry-report-error(reason :: String, applying :: Boolean) block:
+  if applying: snapshot-error(reason)
+  else: fail(reason)
+  end
+end
+
+fun finish-retry-report(plan :: batch.Plan, request :: incident-input.RetryIncident,
+    jobs :: List<batch.ResourceRequest>, kept :: List<incident.Booking>,
+    venues :: List<rooms.Room>, bookings :: List<batch.ResourceBooking>,
+    applying :: Boolean) block:
+  if applying:
+    calendar = request.calendar
+    show-json(batch-json.encode-snapshot(snapshot.apply-retries(request.previous, request.retry-ids,
+      calendar.catalogue, calendar.bookings, calendar.outages, plan)))
+  else:
+    cases (verify.Verification) verify.check-feasible(plan, jobs, venues, bookings):
+      | failed(reason) => fail(reason)
+      | feasible(count, shift) => block:
+        print("Feasible: " + num-to-string(count) + " rescheduled, " +
+          num-to-string(kept.length()) + " retained, total shift " + num-to-string(shift) + " minutes\n")
+        native.quit(0)
+      end
+    end
+  end
+end
+
+fun consume-retry-report(incident-path :: String, snapshot-path :: String,
+    report-path :: String, applying :: Boolean) block:
+  if not(regular-path(incident-path)): retry-report-error(regular-path-error(incident-path), applying)
+  else if not(regular-path(snapshot-path)): retry-report-error(regular-path-error(snapshot-path), applying)
+  else if not(regular-path(report-path)): retry-report-error(regular-path-error(report-path), applying)
+  else:
+    cases (E.Either) incident-input.load-retry-incident(incident-path, snapshot-path):
+      | left(problem) => retry-report-error(problem, applying)
+      | right(request) =>
+        calendar = request.calendar
+        cases (snapshot.RetryPreparation) snapshot.prepare-retries(request.previous, request.retry-ids,
+            calendar.catalogue, calendar.bookings, calendar.outages):
+          | retry-rejected(reason) => retry-report-error(reason, applying)
+          | retry-ready(jobs, retained, venues, bookings, _, deferred) =>
+            cases (E.Either) report-input.load-retry-report(report-path, jobs, retained,
+                request.retry-ids, deferred):
+              | left(problem) => retry-report-error(problem, applying)
+              | right(plan) => finish-retry-report(plan, request, jobs, retained, venues, bookings, applying)
+            end
+        end
+    end
+  end
+end
+
+fun run-retry-report-args(rest :: List<String>, applying :: Boolean) block:
+  cases (List) rest:
+    | link(incident-path, after-incident) =>
+      cases (List) after-incident:
+        | link(snapshot-path, after-snapshot) =>
+          cases (List) after-snapshot:
+            | link(report-path, extra) =>
+              if is-empty(extra): consume-retry-report(incident-path, snapshot-path, report-path, applying)
+              else: retry-report-error(usage, applying)
+              end
+            | empty => retry-report-error(usage, applying)
+          end
+        | empty => retry-report-error(usage, applying)
+      end
+    | empty => retry-report-error(usage, applying)
+  end
+end
+
 fun invalid-report-arguments(command :: String) block:
   if command == "apply-room-closures": snapshot-error(usage)
   else if command == "repair-room-closures-with-retries": show-json(batch-json.reject-retry-closure(usage))
@@ -386,6 +454,8 @@ cases (List) args:
       end
       | command == "repair-room-closure" then: run-closure-args(rest, false)
       | command == "repair-room-closures" then: run-closure-args(rest, true)
+      | command == "verify-room-closures-with-retries" then: run-retry-report-args(rest, false)
+      | command == "apply-room-closures-with-retries" then: run-retry-report-args(rest, true)
       | (command == "verify-batch-equipment") or (command == "verify-room-closure") or
           (command == "verify-room-closures") or (command == "apply-room-closures") or
           (command == "prepare-next-incident") or (command == "repair-room-closures-with-retries") then:
