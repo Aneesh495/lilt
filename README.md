@@ -487,3 +487,25 @@ and `snapshot.apply-retries`.
 
 Run `sh tools/verify-retry-incident-cli.sh` for file-to-file checks and
 `sh tools/verify-retry-repair.sh` for typed preparation and application.
+
+### Replay a complete recovery
+
+With the compiled CLI, run both incidents from a fresh output directory:
+
+```sh
+node tools/demo-room-recovery.cjs lilt.jarr ./recovery-demo
+```
+
+The first closure produces a verified partial timetable and defers two
+meetings. The next incident asks for one retry: the talk returns to Alder
+at 10:05, and the other meeting stays deferred. The second plan places
+every requested meeting, so planning returns 0; applying it returns 3
+because the timetable still has an untouched deferred meeting. Both
+outcomes are expected, and the demo itself returns 0.
+
+The output directory must not already exist. It gets the two incident
+inputs, plans and snapshots after the full run succeeds. Compare
+`03-first-snapshot.json` and `06-final-snapshot.json` to see what changed.
+The bundled examples are not modified. To test the demo from an
+independent working directory, run
+`node tests/recovery-demo.cjs lilt.jarr`.
