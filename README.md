@@ -9,12 +9,14 @@ replacement room without disturbing existing commitments.
 With Node.js 24 and npm, install the pinned Pyret compiler and run:
 
 ```sh
-npm install --no-save --ignore-scripts pyret-npm@0.1.30
+npm ci --ignore-scripts
 sh tools/verify-workshop.sh
 ```
 
-The command type-checks the Pyret sources, runs the workshop example, and
-requires the expected result and its regression checks. The expected move
+The lockfile pins the Pyret compiler and its transitive dependencies.
+The install does not run npm lifecycle scripts. The verification command
+type-checks the Pyret sources, runs the workshop example, and requires
+the expected result and its regression checks. The expected move
 is from 10:00 to 10:05. It needs no calendar service or credentials.
 If the compiler is installed outside the checkout, set `PYRET_NPM_DIR`
 to its package directory. The verification script uses batch compilation

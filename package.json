@@ -1,0 +1,12 @@
+{
+  "name": "lilt-toolchain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Build and runtime dependencies for the Lilt Pyret scheduler.",
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "pyret-npm": "0.1.30"
+  }
+}
