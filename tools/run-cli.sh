@@ -4,7 +4,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 package=${PYRET_NPM_DIR:-"$root/node_modules/pyret-npm"}
 if [ ! -d "$package" ]; then
-  printf '%s\n' 'Install pyret-npm@0.1.30 or set PYRET_NPM_DIR.' >&2
+  printf '%s\n' 'Run npm ci --ignore-scripts from the checkout, or set PYRET_NPM_DIR.' >&2
   exit 2
 fi
 package=$(CDPATH= cd -- "$package" && pwd)
