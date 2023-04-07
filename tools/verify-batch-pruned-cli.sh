@@ -3,7 +3,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
-sh "$root/tools/build-cli.sh" "$scratch/lilt.jarr"
+sh "$root/tools/prepare-cli-test.sh" "$scratch/lilt.jarr" "$@"
 cp "$root/examples/large-joint-repair.json" "$scratch/large schedule.json"
 cp "$root/examples/joint-repair.json" "$scratch/reference-small.json"
 cd "$scratch"

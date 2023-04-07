@@ -3,7 +3,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
-sh "$root/tools/build-cli.sh" "$scratch/lilt.jarr"
+sh "$root/tools/prepare-cli-test.sh" "$scratch/lilt.jarr" "$@"
 cp "$root/examples/joint-repair.json" "$scratch/batch schedule.json"
 cp "$root/examples/venue-change.json" "$scratch/single.json"
 # Derive tightly controlled input variants from the successful fixture.

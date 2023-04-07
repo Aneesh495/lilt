@@ -22,6 +22,18 @@ If the compiler is installed outside the checkout, set `PYRET_NPM_DIR`
 to its package directory. The verification script uses batch compilation
 so the compiler does not need a background socket.
 
+## Verify the checkout
+
+After installing the locked dependencies, run `npm test`. It builds
+one CLI artifact and uses it for the file-based scenarios and the
+two-incident recovery demo, then type-checks and runs the Pyret suites.
+It stops at the first failure and prints the suite name. Each CLI suite
+uses independent temporary fixtures.
+
+For a focused run, use `npm test -- cli` or `npm test -- typed`.
+The individual scripts below still run independently; CLI scripts build
+their own artifact when called on their own.
+
 See [the design](DESIGN.md) for interval boundaries, the objective, and
 the next implementation slices.
 

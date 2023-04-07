@@ -8,5 +8,8 @@
   },
   "dependencies": {
     "pyret-npm": "0.1.30"
+  },
+  "scripts": {
+    "test": "sh tools/verify-all.sh"
   }
 }
