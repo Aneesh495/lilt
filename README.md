@@ -34,6 +34,12 @@ For a focused run, use `npm test -- cli` or `npm test -- typed`.
 The individual scripts below still run independently; CLI scripts build
 their own artifact when called on their own.
 
+The [verification workflow](.github/workflows/verify.yml) runs both groups
+independently for pull requests and pushes to `main`. Each job uses the
+Node version in [.node-version](.node-version), installs the locked
+dependencies without lifecycle scripts, and runs the same command as
+a local checkout. The CLI group includes the two-incident recovery demo.
+
 See [the design](DESIGN.md) for interval boundaries, the objective, and
 the next implementation slices.
 
