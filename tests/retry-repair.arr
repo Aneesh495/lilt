@@ -92,3 +92,19 @@ check "once placed, an old omission becomes active in the newly assigned room":
       incident.booked("workshop", "Alder", r(35, 45), r(30, 60), 16, [list: "screen"], [list: "camera"])],
     [list: other, talk], 0)
 end
+
+check "deferred-only retry checks the baseline but never displaces it":
+  chosen = [list: "talk"]
+  item = batch.scheduled("talk", "Alder", 20, 30)
+  proposal = batch.solved([list: item], empty, 10)
+  ids(ready(previous, chosen, catalogue, empty, empty)) is chosen
+  solve(ready(previous, chosen, catalogue, empty, empty)) is proposal
+  apply(previous, chosen, catalogue, empty, empty, proposal) is
+    snapshot.applied([list: brief,
+        incident.booked("talk", "Alder", r(20, 30), r(10, 30), 9,
+          [list: "screen"], [list: "camera"]), workshop], [list: other], 10)
+  solve(ready(previous, chosen, catalogue, holds, empty)) is batch.solved(empty, chosen, 0)
+  ready(previous, empty, catalogue, empty, empty) is reject("no room closures or deferred IDs")
+  incident.prepare-room-closures([list: brief], catalogue, empty, empty) is
+    incident.rejected("no room closures")
+end

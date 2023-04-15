@@ -74,8 +74,12 @@ fun decode-indexed-outage(value :: J.JSON, path :: String) -> Result<incident.Ro
     end)
 end
 
+fun optional-closure-list(value :: J.JSON, path :: String) -> Result<List<incident.RoomClosure>>:
+  input.decode-array(value, path, decode-indexed-outage)
+end
+
 fun closure-list(value :: J.JSON, path :: String) -> Result<List<incident.RoomClosure>>:
-  input.bind(input.decode-array(value, path, decode-indexed-outage), lam(entries):
+  input.bind(optional-closure-list(value, path), lam(entries):
       if is-empty(entries): E.left(path + " must contain at least one room closure")
       else: E.right(entries)
       end
@@ -97,12 +101,13 @@ fun requested-closures(obj :: Fields, multiple :: Boolean) -> Result<List<incide
   end
 end
 
-fun closure-fields(obj :: Fields, multiple :: Boolean) -> Result<ClosurePlan>:
+fun closure-fields(obj :: Fields,
+    decode-closures :: (Fields -> Result<List<incident.RoomClosure>>)) -> Result<ClosurePlan>:
   input.bind(input.field(obj, "state_limit", "$", input.whole), lam(limit):
       if (limit < 1) or (limit > 100000):
         E.left("$.state_limit must be between 1 and 100000")
       else:
-        input.bind(requested-closures(obj, multiple), lam(closures):
+        input.bind(decode-closures(obj), lam(closures):
             input.bind(input.field(obj, "timetable", "$", timetable), lam(entries):
                 input.bind(input.field(obj, "rooms", "$", input.catalogue), lam(venues):
                     input.bind(input.field(obj, "equipment_bookings", "$", input.equipment-bookings), lam(bookings):
@@ -125,7 +130,8 @@ end
 fun decode-ordinary-closure(obj :: Fields, multiple :: Boolean) -> Result<ClosurePlan>:
   input.bind(input.field(obj, "version", "$", input.whole), lam(version):
       expected = if multiple: 7 else: 6 end
-      if version == expected: closure-fields(obj, multiple)
+      if version == expected:
+        closure-fields(obj, lam(record): requested-closures(record, multiple) end)
       else:
         name = if multiple: "multi-room closure" else: "room closure" end
         E.left("unsupported " + name + " schedule version: " + num-to-string(version))
@@ -253,7 +259,8 @@ fun decode-retry-calendar(template :: Fields, saved :: J.JSON, ids :: List<Strin
   else:
     input.bind(snapshot-rows(saved), lam(rows):
         # Decode the shared calendar shape using only active reservations.
-        input.bind(closure-fields(template.set("timetable", rows.raw-active), true), lam(calendar):
+        input.bind(closure-fields(template.set("timetable", rows.raw-active),
+          lam(record): input.field(record, "closures", "$", optional-closure-list) end), lam(calendar):
             E.right(retry-incident(calendar, snapshot.applied(rows.active, rows.deferred, 0), ids))
           end)
       end)

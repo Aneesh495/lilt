@@ -1,4 +1,4 @@
-provide: booked, ready, rejected, room-closure, prepare-room-closure, prepare-room-closures, request-for end
+provide: booked, ready, rejected, room-closure, prepare-room-closure, prepare-room-closures, prepare-retry-calendar, request-for end
 provide-types *
 
 import file("repair.arr") as repair
@@ -98,12 +98,19 @@ fun held-equipment(entries :: List<Booking>) -> List<batch.ResourceBooking>:
   end
 end
 
-# The independent verifier checks the baseline before it is partitioned.
-# It prevents invalid source allocations being silently treated as capacity.
 fun prepare-room-closures(timetable :: List<Booking>, catalogue :: List<rooms.Room>,
     bookings :: List<batch.ResourceBooking>, closures :: List<RoomClosure>) -> Preparation:
   if is-empty(closures): rejected("no room closures")
-  else if closures.any(lam(c :: RoomClosure): not(repair.valid-span(c.interval)) end):
+  else: prepare-retry-calendar(timetable, catalogue, bookings, closures)
+  end
+end
+
+# Retry callers may have no new closure. They still need baseline validation
+# and the same reservations as any other repair. The independent verifier
+# prevents invalid source allocations being silently treated as capacity.
+fun prepare-retry-calendar(timetable :: List<Booking>, catalogue :: List<rooms.Room>,
+    bookings :: List<batch.ResourceBooking>, closures :: List<RoomClosure>) -> Preparation:
+  if closures.any(lam(c :: RoomClosure): not(repair.valid-span(c.interval)) end):
     rejected("invalid closure interval")
   else:
     unknown = closures.filter(lam(c :: RoomClosure):

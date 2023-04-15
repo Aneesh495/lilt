@@ -119,7 +119,7 @@ end
 fun retry-jobs(active :: List<incident.Booking>, unplaced :: List<incident.Booking>,
     selected :: BookingIds, catalogue :: List<rooms.Room>,
     outside :: List<batch.ResourceBooking>, closures :: List<incident.RoomClosure>) -> RetryPreparation:
-  cases (incident.Preparation) incident.prepare-room-closures(active, catalogue, outside, closures):
+  cases (incident.Preparation) incident.prepare-retry-calendar(active, catalogue, outside, closures):
     | rejected(reason) => retry-rejected(reason)
     | ready(displaced, retained, venues, bookings) =>
       chosen = unplaced.filter(lam(entry :: incident.Booking): selected.has-key(entry.id) end)
@@ -147,6 +147,8 @@ fun prepare-retries(previous :: Projection, ids :: List<String>, catalogue :: Li
       all-ids :: List<String> = booking-ids(active) + booking-ids(unplaced)
       if index-ids(all-ids).count() <> all-ids.length():
         retry-rejected("snapshot contains duplicate booking IDs")
+      else if is-empty(ids) and is-empty(closures):
+        retry-rejected("no room closures or deferred IDs")
       else:
         no-ids :: BookingIds = SD.make-string-dict()
         cases (Option) first-duplicate(ids, no-ids):

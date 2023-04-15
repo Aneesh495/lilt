@@ -165,6 +165,35 @@ for (const id of ["briefing", "cleanup", "filming"]) {
   assert.deepEqual(next.timetable.find(row => row.id === id), previous.timetable.find(row => row.id === id));
 }
 
+// Capacity can return without a new outage. Still use the saved report
+// verifier, and ensure it cannot disguise a displaced active booking.
+const retryOnly = {...spec, closures: []};
+const retryOnlyReport = plan(0, retryOnly);
+assert.deepEqual(retryOnlyReport.displaced, []);
+assert.deepEqual(retryOnlyReport.retried, ["talk"]);
+assert.deepEqual(retryOnlyReport.deferred_not_selected, ["another-talk"]);
+assert.deepEqual(retryOnlyReport.plan.placements, [
+  {request_id:"talk", room_id:"Alder", start_minute:605, stop_minute:615, resources:[]},
+]);
+assert.equal(retryOnlyReport.plan.total_shift_minutes, 0);
+assert.match(verifySaved({...retryOnly, state_limit:1}, previous, retryOnlyReport),
+  /1 rescheduled, 4 retained, total shift 0 minutes/);
+const retriedOnly = applySaved(3, retryOnly, previous, retryOnlyReport);
+assert.deepEqual(retriedOnly.timetable.filter(row => row.id !== "talk"), previous.timetable);
+assert.deepEqual(retriedOnly.unplaced, previous.unplaced.filter(row => row.id === "another-talk"));
+refused(altered(retryOnlyReport, r => r.displaced.push("workshop")), /displaced.*do not match/,
+  retryOnly, previous);
+invalid({...retryOnly, closures:undefined}, /closures is required/);
+invalid({...retryOnly, closures:null}, /closures must be/);
+const ordinaryWithoutClosure = output(2, "repair-room-closures",
+  write("v7-no-closure.json", {...fixture, closures:[]}));
+assert.match(ordinaryWithoutClosure.reason, /at least one room closure/);
+const nextWithoutClosure = run("prepare-next-incident",
+  write("v7-next-no-closure.json", {...template, closures:[]}), write("last-snapshot.json", previous));
+assert.equal(nextWithoutClosure.status, 2);
+assert.match(nextWithoutClosure.stderr, /at least one room closure/);
+checks++;
+
 const oneDeferred = {...previous, unplaced:[previous.unplaced[0]]};
 const complete = plan(0, spec, oneDeferred);
 const completeSnapshot = applySaved(0, spec, oneDeferred, complete);

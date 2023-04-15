@@ -462,7 +462,11 @@ Run `sh tools/verify-next-incident-cli.sh` for both incident cycles.
 
 Use a version 8 incident, without `timetable`, with a nonempty
 `retry_ids` array naming rows from the snapshot's `unplaced` list.
-Do not add this field to the ordinary version 7 incident.
+Keep the `closures` field, but set it to `[]` to retry only those rows
+when capacity returns without a new outage. All active bookings remain
+fixed, and the catalogue and equipment holds still constrain the retry.
+Ordinary version 7 incidents require at least one closure and do not
+accept `retry_ids`.
 
 ```sh
 sh tools/run-cli.sh lilt.jarr repair-room-closures-with-retries \
