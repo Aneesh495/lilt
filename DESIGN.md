@@ -434,7 +434,9 @@ reservations and are not optimized again automatically.
 ### Opt-in retry of deferred requests
 
 The retry API takes an existing typed snapshot and an explicit list of
-IDs to reconsider during the next closure. It checks that booking IDs
+IDs to reconsider, with or without a new closure. Without a closure, no
+active booking can become a candidate; every active slot still goes
+through validation and becomes a fixed reservation. It checks that booking IDs
 are unique across the snapshot and that each selected ID occurs only
 once and belongs to its deferred list. Active slots alone are passed
 through incident preparation, so neither a selected nor an unselected
@@ -451,7 +453,9 @@ version 7 and snapshot wire formats are unchanged.
 
 The planning CLI takes a version 8 template and the separate version 1
 snapshot. It checks both partitions, then decodes the shared calendar using
-only the active rows. Version 5 reports separate incident displacements,
+only the active rows. A version 8 template may say `"closures": []`, but
+it must still supply the field and at least one retry ID. The ordinary
+version 7 path still requires a nonempty closure list. Version 5 reports separate incident displacements,
 explicit retries, and the untouched deferred queue. Exhausted searches
 emit no plan. Existing version 4 verifiers and snapshot writers cannot
 accept these reports. The retry verifier and snapshot writer reconstruct
