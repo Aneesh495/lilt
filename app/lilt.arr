@@ -12,7 +12,7 @@ import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
 import file("../src/snapshot.arr") as snapshot
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json [--output FILE]"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -325,28 +325,51 @@ fun retry-report-error(reason :: String, applying :: Boolean) block:
   end
 end
 
-fun finish-retry-report(plan :: batch.Plan, request :: incident-input.RetryIncident,
-    jobs :: List<batch.ResourceRequest>, kept :: List<incident.Booking>,
-    venues :: List<rooms.Room>, bookings :: List<batch.ResourceBooking>,
-    applying :: Boolean) block:
-  if applying:
-    calendar = request.calendar
-    show-json(batch-json.encode-snapshot(snapshot.apply-retries(request.previous, request.retry-ids,
-      calendar.catalogue, calendar.bookings, calendar.outages, plan)))
+data RetryReportMode:
+  | verify-retry
+  | apply-retry(output :: Option<String>)
+end
+
+fun save-retry-snapshot(result :: batch-json.JsonReport, output :: Option<String>) block:
+  if result.code == 2: show-json(result)
   else:
-    cases (verify.Verification) verify.check-feasible(plan, jobs, venues, bookings):
-      | failed(reason) => fail(reason)
-      | feasible(count, shift) => block:
-        print("Feasible: " + num-to-string(count) + " rescheduled, " +
-          num-to-string(kept.length()) + " retained, total shift " + num-to-string(shift) + " minutes\n")
-        native.quit(0)
+    cases (Option) output:
+      | none => show-json(result)
+      | some(path) => block:
+        problem = native.write-new-file(path, result.text + "\n")
+        if problem == "": native.quit(result.code)
+        else: snapshot-error(problem)
+        end
       end
     end
   end
 end
 
+fun finish-retry-report(plan :: batch.Plan, request :: incident-input.RetryIncident,
+    jobs :: List<batch.ResourceRequest>, kept :: List<incident.Booking>,
+    venues :: List<rooms.Room>, bookings :: List<batch.ResourceBooking>,
+    mode :: RetryReportMode) block:
+  cases (RetryReportMode) mode:
+    | apply-retry(output) =>
+      calendar = request.calendar
+      result = batch-json.encode-snapshot(snapshot.apply-retries(request.previous, request.retry-ids,
+        calendar.catalogue, calendar.bookings, calendar.outages, plan))
+      save-retry-snapshot(result, output)
+    | verify-retry =>
+      cases (verify.Verification) verify.check-feasible(plan, jobs, venues, bookings):
+        | failed(reason) => fail(reason)
+        | feasible(count, shift) => block:
+          print("Feasible: " + num-to-string(count) + " rescheduled, " +
+            num-to-string(kept.length()) + " retained, total shift " + num-to-string(shift) + " minutes\n")
+          native.quit(0)
+        end
+      end
+  end
+end
+
 fun consume-retry-report(incident-path :: String, snapshot-path :: String,
-    report-path :: String, applying :: Boolean) block:
+    report-path :: String, mode :: RetryReportMode) block:
+  applying = is-apply-retry(mode)
   if not(regular-path(incident-path)): retry-report-error(regular-path-error(incident-path), applying)
   else if not(regular-path(snapshot-path)): retry-report-error(regular-path-error(snapshot-path), applying)
   else if not(regular-path(report-path)): retry-report-error(regular-path-error(report-path), applying)
@@ -362,7 +385,7 @@ fun consume-retry-report(incident-path :: String, snapshot-path :: String,
             cases (E.Either) report-input.load-retry-report(report-path, jobs, retained,
                 request.retry-ids, deferred):
               | left(problem) => retry-report-error(problem, applying)
-              | right(plan) => finish-retry-report(plan, request, jobs, retained, venues, bookings, applying)
+              | right(plan) => finish-retry-report(plan, request, jobs, retained, venues, bookings, mode)
             end
         end
     end
@@ -376,8 +399,19 @@ fun run-retry-report-args(rest :: List<String>, applying :: Boolean) block:
         | link(snapshot-path, after-snapshot) =>
           cases (List) after-snapshot:
             | link(report-path, extra) =>
-              if is-empty(extra): consume-retry-report(incident-path, snapshot-path, report-path, applying)
-              else: retry-report-error(usage, applying)
+              cases (List) extra:
+                | empty =>
+                  mode = if applying: apply-retry(none) else: verify-retry end
+                  consume-retry-report(incident-path, snapshot-path, report-path, mode)
+                | link(flag, values) =>
+                  cases (List) values:
+                    | link(output, tail) =>
+                      if applying and (flag == "--output") and is-empty(tail):
+                        consume-retry-report(incident-path, snapshot-path, report-path, apply-retry(some(output)))
+                      else: retry-report-error(usage, applying)
+                      end
+                    | empty => retry-report-error(usage, applying)
+                  end
               end
             | empty => retry-report-error(usage, applying)
           end

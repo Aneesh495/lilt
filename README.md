@@ -483,16 +483,21 @@ unplaced, 2 rejects invalid inputs, and 4 means the search budget ran out
 without a certified plan. Exits 2 and 4 report JSON on stderr; the two
 input files are unchanged.
 
-Verify and apply the saved report using the same two inputs. Write the
-new snapshot to a different path so shell redirection cannot overwrite
-an input before Lilt reads it.
+Verify and apply the saved report using the same two inputs. Use
+`--output` to save the new snapshot without overwriting any existing
+file, directory, or symlink. The destination's parent must already exist.
 
 ```sh
 sh tools/run-cli.sh lilt.jarr verify-room-closures-with-retries \
   examples/retry-incident.json snapshot.json retry-report.json
 sh tools/run-cli.sh lilt.jarr apply-room-closures-with-retries \
-  examples/retry-incident.json snapshot.json retry-report.json > retry-snapshot.json
+  examples/retry-incident.json snapshot.json retry-report.json --output retry-snapshot.json
 ```
+
+Without `--output`, apply still writes JSON to standard output for
+pipelines. Do not redirect that output onto an input file: the shell
+opens it before Lilt can verify it. File mode leaves stdout empty and
+uses the same exit codes, including 3 for a saved partial snapshot.
 
 Neither command reruns the search. Both derive the original displacements
 and the selected and unselected deferred IDs, verify every retained and
