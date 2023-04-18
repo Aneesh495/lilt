@@ -258,4 +258,64 @@ assert.equal(extra.status, 2);
 assert.equal(extra.stdout, "");
 assert.match(extra.stderr, /Usage: lilt/);
 checks += 2;
+
+function applyToFile(status, incident, saved, report, target) {
+  const values = [incident, saved, report];
+  const files = values.map((value, i) => write(`export-input-${i}.json`, value));
+  const result = run(apply, ...files, "--output", target);
+  assert.equal(result.status, status, result.stderr);
+  assert.equal(result.stdout, "");
+  for (let i = 0; i < files.length; i++) {
+    assert.equal(fs.readFileSync(files[i], "utf8"), JSON.stringify(values[i]));
+  }
+  checks++;
+  return result;
+}
+
+const exported = path.join(scratch, "exported-partial.json");
+const exportInput = write("export-legacy-input.json", retryOnly);
+const exportSnapshot = write("export-legacy-snapshot.json", previous);
+const exportReport = write("export-legacy-report.json", retryOnlyReport);
+const legacyExport = run(apply, exportInput, exportSnapshot, exportReport);
+assert.equal(legacyExport.status, 3, legacyExport.stderr);
+assert.equal(applyToFile(3, retryOnly, previous, retryOnlyReport, exported).stderr, "");
+assert.equal(fs.readFileSync(exported, "utf8"), legacyExport.stdout);
+
+function refusedFile(incident, saved, report, target, reason) {
+  const result = applyToFile(2, incident, saved, report, target);
+  const diagnostic = JSON.parse(result.stderr);
+  assert.equal(diagnostic.kind, "lilt-timetable-snapshot");
+  assert.equal(diagnostic.status, "invalid");
+  assert.match(diagnostic.reason, reason);
+}
+
+refusedFile(retryOnly, previous, retryOnlyReport, exported, /output already exists/);
+assert.equal(fs.readFileSync(exported, "utf8"), legacyExport.stdout);
+const liveLink = path.join(scratch, "export-live-link.json");
+fs.symlinkSync(exported, liveLink);
+refusedFile(retryOnly, previous, retryOnlyReport, liveLink, /output already exists/);
+assert(fs.lstatSync(liveLink).isSymbolicLink());
+assert.equal(fs.readFileSync(exported, "utf8"), legacyExport.stdout);
+const absent = path.join(scratch, "no-referent.json");
+const dangling = path.join(scratch, "export-dangling-link.json");
+fs.symlinkSync(absent, dangling);
+refusedFile(retryOnly, previous, retryOnlyReport, dangling, /output already exists/);
+assert(fs.lstatSync(dangling).isSymbolicLink());
+assert(!fs.existsSync(absent));
+refusedFile(retryOnly, previous, retryOnlyReport, path.join(scratch, "export-input-1.json"),
+  /output already exists/);
+const invalidDestination = path.join(scratch, "invalid-report-output.json");
+refusedFile(retryOnly, previous, altered(retryOnlyReport, row => row.displaced.push("workshop")),
+  invalidDestination, /displaced.*do not match/);
+assert(!fs.existsSync(invalidDestination));
+const missingDirectory = path.join(scratch, "missing-parent");
+refusedFile(retryOnly, previous, retryOnlyReport, path.join(missingDirectory, "snapshot.json"),
+  /cannot write output/);
+assert(!fs.existsSync(missingDirectory));
+
+const exportedComplete = path.join(scratch, "exported-complete.json");
+assert.equal(applyToFile(0, spec, oneDeferred, complete, exportedComplete).stderr, "");
+assert.deepEqual(JSON.parse(fs.readFileSync(exportedComplete, "utf8")), completeSnapshot);
+assert(!fs.readdirSync(scratch).some(name => name.startsWith(".lilt-output-")));
+
 console.log(`Passed ${checks} deferred retry CLI checks`);

@@ -20,11 +20,12 @@
       "regular-file": ["arrow", ["String"], "Boolean"],
       "quit": ["arrow", ["Number"], "tbot"],
       "json-quote": ["arrow", ["String"], "String"],
-      "read-text": ["arrow", ["String"], "String"]
+      "read-text": ["arrow", ["String"], "String"],
+      "write-new-file": ["arrow", ["String", "String"], "String"]
     }
   },
-  nativeRequires: [],
-  theModule: function(runtime, namespace, uri, json, files, either, system) {
+  nativeRequires: ["fs", "path"],
+  theModule: function(runtime, namespace, uri, json, files, either, system, fs, path) {
     // Pyret 0.1.30's native declarations for these functions are Any.
     // Preserve their implementations and give the checker their actual types.
     const jsonValues = runtime.getField(json, "values");
@@ -39,7 +40,32 @@
       }, "json-quote"),
       "parse-json": runtime.getField(jsonValues, "read-json"),
       "regular-file": runtime.getField(fileValues, "is-file"),
-      "read-text": runtime.getField(fileValues, "file-to-string")
+      "read-text": runtime.getField(fileValues, "file-to-string"),
+      "write-new-file": runtime.makeFunction(function(filename, contents) {
+        runtime.checkArity(2, arguments, false);
+        runtime.checkString(filename);
+        runtime.checkString(contents);
+        const destination = runtime.unwrap(filename);
+        let staging;
+        try {
+          // Complete the file beside its destination, then publish it without
+          // a check-then-rename race. linkSync refuses any existing entry.
+          staging = fs.mkdtempSync(path.join(path.dirname(destination), ".lilt-output-"));
+          const payload = path.join(staging, "snapshot.json");
+          fs.writeFileSync(payload, runtime.unwrap(contents), { flag: "wx", mode: 0o600 });
+          fs.linkSync(payload, destination);
+          return runtime.makeString("");
+        } catch (error) {
+          const reason = error.code === "EEXIST" ? "output already exists" : "cannot write output";
+          return runtime.makeString(reason + ": " + destination +
+            (error.code ? " (" + error.code + ")" : ""));
+        } finally {
+          if (staging) {
+            // Never remove the destination, including after a successful link.
+            try { fs.rmSync(staging, { recursive: true, force: true }); } catch (_) { /* best effort */ }
+          }
+        }
+      }, "write-new-file")
     }, {});
   }
 })
