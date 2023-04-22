@@ -122,4 +122,64 @@ for (const [args, expected] of [
   assert.match(JSON.parse(result.stderr).reason, expected);
   checks++;
 }
+function save(destination, expectedExit, reason) {
+  const beforeOriginal = fs.readFileSync(timetablePath);
+  const beforeReport = fs.readFileSync(reportPath);
+  const result = run("apply-room-closures", timetablePath, reportPath, "--output", destination);
+  assert.equal(result.status, expectedExit, result.stderr);
+  assert.equal(result.stdout, "");
+  assert.deepEqual(fs.readFileSync(timetablePath), beforeOriginal);
+  assert.deepEqual(fs.readFileSync(reportPath), beforeReport);
+  if (reason) {
+    const issue = JSON.parse(result.stderr);
+    assert.equal(issue.kind, "lilt-timetable-snapshot");
+    assert.equal(issue.version, 1);
+    assert.equal(issue.status, "invalid");
+    assert.match(issue.reason, reason);
+  } else {
+    assert.equal(result.stderr, "");
+  }
+  assert(!fs.readdirSync(scratch).some(entry => entry.startsWith(".lilt-output-")));
+  checks++;
+}
+
+apply(fixture, partial, 3);
+const saved = "snapshot with spaces.json";
+const savedPath = path.join(scratch, saved);
+save(saved, 3);
+assert.equal(fs.readFileSync(savedPath, "utf8"), applied);
+assert.equal(fs.statSync(savedPath).mode & 0o777, 0o600);
+save(saved, 2, /output already exists/);
+assert.equal(fs.readFileSync(savedPath, "utf8"), applied);
+save(timetablePath, 2, /output already exists/);
+save(reportPath, 2, /output already exists/);
+const linked = path.join(scratch, "linked.json");
+fs.symlinkSync(savedPath, linked);
+save(linked, 2, /output already exists/);
+assert.equal(fs.readlinkSync(linked), savedPath);
+const missing = path.join(scratch, "missing-parent");
+save(path.join(missing, "snapshot.json"), 2, /cannot write output/);
+assert(!fs.existsSync(missing));
+
+const legalCompleteReport = repair(noDisplacement, 0);
+const legalCompleteOutput = apply(noDisplacement, legalCompleteReport, 0);
+const fullSave = path.join(scratch, "complete.json");
+save(fullSave, 0);
+assert.equal(fs.readFileSync(fullSave, "utf8"), legalCompleteOutput);
+
+const invalidReport = structuredClone(legalCompleteReport);
+invalidReport.version = 3;
+fs.writeFileSync(reportPath, JSON.stringify(invalidReport));
+const rejected = path.join(scratch, "rejected.json");
+save(rejected, 2, /unsupported room closure report version/);
+assert(!fs.existsSync(rejected));
+
+for (const options of [["--output"], ["--out", "x.json"], ["--output", "x.json", "extra"]]) {
+  const result = run("apply-room-closures", timetablePath, reportPath, ...options);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(JSON.parse(result.stderr).reason, /Usage/);
+  assert(!fs.existsSync(path.join(scratch, "x.json")));
+  checks++;
+}
 console.log(`Passed ${checks} saved repair snapshot CLI checks`);

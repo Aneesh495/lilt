@@ -12,7 +12,7 @@ import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
 import file("../src/snapshot.arr") as snapshot
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json [--output FILE]"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json [--output FILE]\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json [--output FILE]"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -246,7 +246,22 @@ fun snapshot-error(reason :: String) block:
   show-json(batch-json.reject-snapshot(reason))
 end
 
-fun apply-closures(schedule-path :: String, report-path :: String) block:
+fun save-snapshot(result :: batch-json.JsonReport, output :: Option<String>) block:
+  if result.code == 2: show-json(result)
+  else:
+    cases (Option) output:
+      | none => show-json(result)
+      | some(path) => block:
+        problem = native.write-new-file(path, result.text + "\n")
+        if problem == "": native.quit(result.code)
+        else: snapshot-error(problem)
+        end
+      end
+    end
+  end
+end
+
+fun apply-closures(schedule-path :: String, report-path :: String, output :: Option<String>) block:
   if not(regular-path(schedule-path)): snapshot-error(regular-path-error(schedule-path))
   else if not(regular-path(report-path)): snapshot-error(regular-path-error(report-path))
   else:
@@ -260,8 +275,9 @@ fun apply-closures(schedule-path :: String, report-path :: String) block:
             cases (E.Either) report-input.load-closure-report(report-path, jobs, retained):
               | left(problem) => snapshot-error(problem)
               | right(plan) =>
-                show-json(batch-json.encode-snapshot(snapshot.apply-repair(schedule.timetable,
-                  schedule.catalogue, schedule.bookings, schedule.outages, plan)))
+                result = batch-json.encode-snapshot(snapshot.apply-repair(schedule.timetable,
+                  schedule.catalogue, schedule.bookings, schedule.outages, plan))
+                save-snapshot(result, output)
             end
         end
     end
@@ -330,21 +346,6 @@ data RetryReportMode:
   | apply-retry(output :: Option<String>)
 end
 
-fun save-retry-snapshot(result :: batch-json.JsonReport, output :: Option<String>) block:
-  if result.code == 2: show-json(result)
-  else:
-    cases (Option) output:
-      | none => show-json(result)
-      | some(path) => block:
-        problem = native.write-new-file(path, result.text + "\n")
-        if problem == "": native.quit(result.code)
-        else: snapshot-error(problem)
-        end
-      end
-    end
-  end
-end
-
 fun finish-retry-report(plan :: batch.Plan, request :: incident-input.RetryIncident,
     jobs :: List<batch.ResourceRequest>, kept :: List<incident.Booking>,
     venues :: List<rooms.Room>, bookings :: List<batch.ResourceBooking>,
@@ -354,7 +355,7 @@ fun finish-retry-report(plan :: batch.Plan, request :: incident-input.RetryIncid
       calendar = request.calendar
       result = batch-json.encode-snapshot(snapshot.apply-retries(request.previous, request.retry-ids,
         calendar.catalogue, calendar.bookings, calendar.outages, plan))
-      save-retry-snapshot(result, output)
+      save-snapshot(result, output)
     | verify-retry =>
       cases (verify.Verification) verify.check-feasible(plan, jobs, venues, bookings):
         | failed(reason) => fail(reason)
@@ -433,10 +434,22 @@ fun run-verification-args(command :: String, rest :: List<String>) block:
     | link(schedule, tail) =>
       cases (List) tail:
         | link(report-path, extra) =>
-          if not(is-empty(extra)): invalid-report-arguments(command)
+          if command == "apply-room-closures":
+            cases (List) extra:
+              | empty => apply-closures(schedule, report-path, none)
+              | link(flag, operands) =>
+                cases (List) operands:
+                  | link(output, remainder) =>
+                    if (flag == "--output") and is-empty(remainder):
+                      apply-closures(schedule, report-path, some(output))
+                    else: invalid-report-arguments(command)
+                    end
+                  | empty => invalid-report-arguments(command)
+                end
+            end
+          else if not(is-empty(extra)): invalid-report-arguments(command)
           else if command == "prepare-next-incident": prepare-next-incident(schedule, report-path)
           else if command == "repair-room-closures-with-retries": repair-with-retries(schedule, report-path)
-          else if command == "apply-room-closures": apply-closures(schedule, report-path)
           else if command == "verify-room-closure": verify-closure(schedule, report-path, false)
           else if command == "verify-room-closures": verify-closure(schedule, report-path, true)
           else: run-verification(schedule, report-path)
