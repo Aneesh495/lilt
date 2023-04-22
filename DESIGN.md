@@ -468,11 +468,12 @@ snapshot's status reflects the entire deferred queue; the report's status
 reflects only the attempted jobs. Effort counters and omission explanations
 are not used as evidence of feasibility or optimality.
 
-### Saving retry snapshots without overwriting inputs
+### Saving snapshots without overwriting inputs
 
-Retry application validates the saved proposal before doing any filesystem
-writes. The Pyret encoder supplies the same version 1 JSON and status for
-stdout or file mode. The native adapter stages a complete, owner-only file
+Both apply commands validate the saved proposal before doing any
+filesystem writes. They share a single snapshot output path. The Pyret
+encoder supplies the same version 1 JSON and status for stdout or file
+mode. The native adapter stages a complete, owner-only file
 in the destination directory, then links it into the requested filename.
 Linking rejects an existing directory entry, including a dangling symlink,
 so simultaneous writers cannot both replace the same name. Validation

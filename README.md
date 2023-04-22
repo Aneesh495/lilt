@@ -407,23 +407,31 @@ Run `sh tools/verify-room-closures-cli.sh` for the file-based coverage.
 ### Turn a saved repair into a timetable
 
 ```sh
-# Applying the partial example also exits 3, but writes a usable snapshot.
-sh tools/run-cli.sh lilt.jarr apply-room-closures examples/room-closures.json joint-repair.json > snapshot.json
+# Applying the partial example exits 3 and saves a usable snapshot.
+sh tools/run-cli.sh lilt.jarr apply-room-closures \
+  examples/room-closures.json joint-repair.json --output snapshot.json
 ```
 
 Supply the original version 7 timetable and its saved version 4 report.
 The command checks both against the current inputs without rerunning the
-solver or modifying either file. It writes a `lilt-timetable-snapshot`
-version 1 JSON object to stdout: `timetable` contains active bookings,
-`unplaced` contains original records for requests that still need a slot,
+solver or modifying either file. Both output modes write a
+`lilt-timetable-snapshot` version 1 JSON object: `timetable` contains active
+bookings, `unplaced` contains original records for requests that still need a slot,
 and `total_shift_minutes` is recalculated from the accepted placements.
 Both lists are ordered by booking ID. A moved booking keeps its original
 window, attendee count, and equipment requirements.
 
+`--output FILE` saves a new file without overwriting any existing file,
+directory, or symlink. Its parent directory must already exist. File mode
+leaves stdout empty; omit the flag to stream the same JSON to stdout.
+Do not redirect stdout onto an input file: the shell opens it before
+Lilt can verify the input.
+
 A complete snapshot exits 0; a usable partial snapshot exits 3. Invalid,
 inconsistent, and uncertified reports exit 2 with a JSON reason on stderr
-and no snapshot on stdout. This checks feasibility, not optimality, report
-authenticity, or historical solver effort. Keep the original room catalogue
+and no new snapshot. Output errors use the same exit and error stream.
+This checks feasibility, not optimality, report authenticity, or
+historical solver effort. Keep the original room catalogue
 and outside equipment reservations for the next incident. Temporary
 closures are not carried forward, and the snapshot is not itself a
 version 7 incident request.
