@@ -10,6 +10,7 @@
     "pyret-npm": "0.1.30"
   },
   "scripts": {
-    "test": "sh tools/verify-all.sh"
+    "test": "sh tools/verify-all.sh",
+    "demo": "sh tools/run-recovery-example.sh"
   }
 }
