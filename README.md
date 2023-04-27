@@ -1,26 +1,41 @@
 # Lilt
 
-Lilt repairs room schedules after a venue becomes unavailable. The first
-example moves a displaced workshop to the only feasible opening in a
-replacement room without disturbing existing commitments.
+Lilt repairs a room timetable after closures without rebooking everyone.
+It keeps unaffected meetings fixed, finds replacement slots for displaced
+meetings, and keeps unplaced meetings available for an explicit retry.
+It runs locally and never talks to a calendar service.
 
-## Run the first example
+## Quickstart: repair, verify, and reopen
 
-With Node.js 24 and npm, install the pinned Pyret compiler and run:
+From a checkout with Node.js 24 and npm:
 
 ```sh
 npm ci --ignore-scripts
-sh tools/verify-workshop.sh
+npm run demo -- "recovery run"
 ```
 
-The lockfile pins the Pyret compiler and its transitive dependencies.
-The install does not run npm lifecycle scripts. The verification command
-type-checks the Pyret sources, runs the workshop example, and requires
-the expected result and its regression checks. The expected move
-is from 10:00 to 10:05. It needs no calendar service or credentials.
-If the compiler is installed outside the checkout, set `PYRET_NPM_DIR`
-to its package directory. The verification script uses batch compilation
-so the compiler does not need a background socket.
+Use a new output directory each time. The demo compiles the Pyret CLI,
+then runs two incidents with bundled fixtures. No credentials or live
+calendar data are needed.
+
+- The first closure moves the workshop to Birch after its shared camera
+  becomes available. The talks `talk` and `second-talk` stay deferred.
+- After the room reopens, an explicit retry restores `talk` in Alder at
+  10:05. The unselected `second-talk` stays deferred.
+- The original bookings and completed snapshots stay unchanged. Each
+  report is checked against its input before the demo saves the results.
+
+Open `recovery run/03-first-snapshot.json` and
+`recovery run/06-final-snapshot.json` to compare the timetables. The
+directory also holds each incident input and the two saved reports. The
+first report is partial; the retry report is complete for the selected
+requests, which does not mean the entire backlog is empty.
+
+For a smaller example, `sh tools/verify-workshop.sh` moves a single
+workshop from 10:00 to 10:05 and runs its regression checks. The lockfile
+pins the Pyret compiler and its dependencies, and install skips npm
+lifecycle scripts. If the pinned compiler is installed outside the
+checkout, set `PYRET_NPM_DIR` to its package directory.
 
 ## Verify the checkout
 
