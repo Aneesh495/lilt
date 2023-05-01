@@ -13,9 +13,10 @@ implementation is a correctness reference; a later gap-based planner can
 be compared against it before optimizing. Calendar and time-zone conversion
 belong at the input boundary, not in this search.
 
-The next slices are blocked-window normalization, deterministic multi-room
-ranking, structured notices, and a replayable end-to-end fixture with
-expected output. No network services or real calendar data are required.
+The single-event allocator is the starting point for the batch and
+incident workflows described below. For the end-to-end data flow, see the
+[architecture overview](docs/architecture.md). No network services or real
+calendar data are required.
 
 ## Gap search
 
