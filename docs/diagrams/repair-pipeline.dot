@@ -1,0 +1,48 @@
+digraph lilt {
+  graph [rankdir=TB, bgcolor="white", pad=0.30, ranksep=0.46, nodesep=0.34,
+    fontname="DejaVu Sans", label="Lilt | plan, verify, and apply", labelloc=t, fontsize=18];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11,
+    margin="0.14,0.10", color="#31465B", fontcolor="#19324C", fillcolor="#F0F5FB"];
+  edge [fontname="DejaVu Sans", fontsize=9, fontcolor="#344861", color="#596D80",
+    arrowsize=0.65];
+
+  schedule [label="Original timetable + closures\nor prior snapshot + incident", fillcolor="#FFF4DD"];
+  report [label="Saved repair report", fillcolor="#FFF4DD"];
+  shown [label="Versioned result / diagnostic\nstdout or stderr + exit status", fillcolor="#FFF4DD"];
+  saved [label="New snapshot file\nexisting paths are never replaced", fillcolor="#FFF4DD"];
+
+  subgraph cluster_pyret {
+    label="Typed Pyret core";
+    style="rounded";
+    color="#A9BDD2";
+    fontname="DejaVu Sans";
+    fontsize=12;
+    decoder [label="Decode inputs + derive repair set\nincident-input.arr / incident.arr"];
+    solver [label="Certify deterministic repair\nbatch.arr"];
+    report_parser [label="Check report shape + retained rows\nreport-input.arr"];
+    verifier [label="Check feasibility independently\nverify.arr"];
+    render [label="Encode typed result\nbatch-json.arr"];
+    projection [label="Project active + deferred rows\nsnapshot.arr"];
+    { rank=same; solver; report_parser }
+    { rank=same; render; projection }
+
+    decoder -> solver [label="plan"];
+    decoder -> report_parser [label="verify or apply"];
+    decoder -> verifier [style=dashed, label="original constraints"];
+    solver -> verifier [label="certified plan"];
+    report_parser -> verifier [label="saved plan"];
+    solver -> render [style=dashed, label="uncertified: no plan"];
+    verifier -> render [label="verified plan or diagnostic"];
+    verifier -> projection [label="apply only"];
+    projection -> render [label="snapshot"];
+  }
+
+  native [label="Native no-overwrite writer\nruntime/lilt-native.js", fillcolor="#E0F2EB"];
+  schedule -> decoder;
+  report -> report_parser;
+  render -> shown;
+  render -> native [label="--output FILE"];
+  native -> saved;
+  { rank=same; schedule; report }
+  { rank=same; shown; native }
+}

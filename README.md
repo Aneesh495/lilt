@@ -22,7 +22,7 @@ calendar data are needed.
   becomes available. The talks `talk` and `second-talk` stay deferred.
 - After the room reopens, an explicit retry restores `talk` in Alder at
   10:05. The unselected `second-talk` stays deferred.
-- The original bookings and completed snapshots stay unchanged. Each
+- The input files and earlier snapshots are never overwritten. Each
   report is checked against its input before the demo saves the results.
 
 Open `recovery run/03-first-snapshot.json` and
@@ -55,8 +55,8 @@ Node version in [.node-version](.node-version), installs the locked
 dependencies without lifecycle scripts, and runs the same command as
 a local checkout. The CLI group includes the two-incident recovery demo.
 
-See [the design](DESIGN.md) for interval boundaries, the objective, and
-the next implementation slices.
+See [the architecture](docs/architecture.md) for the repair pipeline and
+[the design](DESIGN.md) for interval boundaries and the search objective.
 
 Run the gap solver comparison suite with `sh tools/verify-gaps.sh`. It
 compares the result against the exhaustive planner on 840 small fixtures,
