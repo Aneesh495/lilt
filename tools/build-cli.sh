@@ -2,6 +2,10 @@
 set -eu
 [ "$#" -eq 1 ] || { printf '%s\n' 'Usage: build-cli.sh OUTPUT.jarr' >&2; exit 2; }
 case $1 in /*) output=$1 ;; *) output="$(pwd -P)/$1" ;; esac
+if [ -L "$output" ] || { [ -e "$output" ] && [ ! -f "$output" ]; }; then
+  printf 'Build output must name a regular file: %s\n' "$output" >&2
+  exit 2
+fi
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 package=${PYRET_NPM_DIR:-"$root/node_modules/pyret-npm"}
