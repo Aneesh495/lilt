@@ -17,6 +17,7 @@ cli_count=0
 typed_count=0
 
 if [ "$group" != typed ]; then
+  node --test "$root/tests/build-output.cjs"
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
   program="$scratch/lilt.jarr"
