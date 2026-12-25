@@ -94,8 +94,8 @@ fun compare-counts(a :: Counts, b :: Counts) -> Number:
 end
 
 fun better(a :: Score, b :: Score) -> Boolean:
-  order = compare-counts(a.selected, b.selected)
-  (order > 0) or ((order == 0) and
+  comparison = compare-counts(a.selected, b.selected)
+  (comparison > 0) or ((comparison == 0) and
     ((a.changed < b.changed) or ((a.changed == b.changed) and (a.shift < b.shift))))
 end
 
@@ -137,8 +137,8 @@ fun optimistic(pending :: List<PolicyChoice>, selected :: Counts) -> Counts:
 end
 
 fun cannot-improve(pending :: List<PolicyChoice>, current :: Score, best :: Score) -> Boolean:
-  order = compare-counts(optimistic(pending, current.selected), best.selected)
-  (order < 0) or ((order == 0) and
+  comparison = compare-counts(optimistic(pending, current.selected), best.selected)
+  (comparison < 0) or ((comparison == 0) and
     ((current.changed > best.changed) or ((current.changed == best.changed) and (current.shift >= best.shift))))
 end
 

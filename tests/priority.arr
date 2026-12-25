@@ -100,17 +100,24 @@ fun minute-free(option :: batch.Placement, selected :: List<batch.Placement>) ->
   end)
 end
 
+fun concat-leaves(first :: List<Leaf>, second :: List<Leaf>) -> List<Leaf>:
+  cases (List) first:
+    | empty => second
+    | link(item, rest) => link(item, concat-leaves(rest, second))
+  end
+end
+
 fun enumerate(pending :: List<batch.Choices>, partial :: Leaf) -> List<Leaf>:
   cases (List) pending:
     | empty => [list: leaf(partial.placed.reverse(), partial.dropped.reverse())]
     | link(choice, rest) =>
       slots = choice.options.foldl(lam(slot :: batch.Placement, found :: List<Leaf>):
         if minute-free(slot, partial.placed):
-          found.append(enumerate(rest, leaf(link(slot, partial.placed), partial.dropped)))
+          concat-leaves(found, enumerate(rest, leaf(link(slot, partial.placed), partial.dropped)))
         else: found
         end
       end, empty)
-      slots.append(enumerate(rest, leaf(partial.placed, link(choice.id, partial.dropped))))
+      concat-leaves(slots, enumerate(rest, leaf(partial.placed, link(choice.id, partial.dropped))))
   end
 end
 
