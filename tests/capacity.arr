@@ -85,7 +85,7 @@ fun minute-fits(start :: Number, stop :: Number, extra :: Number, limit :: Numbe
     total = existing.filter(lam(item :: capacity.Usage):
         (item.start <= minute) and (minute < item.stop)
       end).foldl(lam(item :: capacity.Usage, sum :: Number): sum + item.units end, 0)
-    total + extra <= limit
+    (total + extra) <= limit
   end)
 end
 

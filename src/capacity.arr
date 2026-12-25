@@ -114,10 +114,10 @@ end
 # An upward change must occur at a start; stops cannot increase usage.
 fun fits-pool(start :: Number, stop :: Number, units :: Number,
     capacity :: Number, usages :: List<Usage>) -> Boolean:
-  (use-at(start, usages) + units <= capacity) and
+  ((use-at(start, usages) + units) <= capacity) and
     usages.all(lam(item :: Usage):
       if (start < item.start) and (item.start < stop):
-        use-at(item.start, usages) + units <= capacity
+        (use-at(item.start, usages) + units) <= capacity
       else: true
       end
     end)
