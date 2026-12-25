@@ -1,4 +1,5 @@
 import file("../src/priority.arr") as policy
+import file("../src/robust.arr") as robust
 import file("../src/capacity.arr") as capacity
 import file("../src/batch.arr") as batch
 import file("../src/rooms.arr") as rooms
@@ -191,6 +192,163 @@ check "48 native bounded search controls agree with exhaustive independent leave
   range(0, 4).all(lam(a):
     range(0, 4).all(lam(b):
       range(0, 3).all(lam(c): control(a, b, c) end)
+    end)
+  end) is true
+end
+
+
+# Scenario planning uses a single shared assignment, not one optimization
+# per possible disruption, and each scenario has its own capacity ledger.
+fun robust-result(jobs :: List<policy.PolicyRequest>, scenarios :: List<robust.Scenario>,
+    fuel :: Number) -> robust.RobustReport:
+  robust.plan-robust(jobs, catalog, empty, pools, empty, scenarios, fuel)
+end
+
+check "individually feasible placements can have no robust common placement":
+  one = make-job("A", 0, 2, 1, 0, 3, none)
+  early = robust.scenario("early", [list: robust.room-closure("Alpha", repair.span(0, 1))], empty, empty)
+  late = robust.scenario("late", [list: robust.room-closure("Alpha", repair.span(1, 2))], empty, empty)
+  plan-of(robust-result([list: one], [list: early], 100).result) is
+    batch.solved([list: batch.scheduled("A", "Alpha", 1, 2)], empty, 1)
+  plan-of(robust-result([list: one], [list: late], 100).result) is
+    batch.solved([list: batch.scheduled("A", "Alpha", 0, 1)], empty, 0)
+  both = robust-result([list: one], [list: early, late], 100)
+  both.scenario-ids is [list: "early", "late"]
+  plan-of(both.result) is batch.solved(empty, [list: "A"], 0)
+  robust-result([list: one], [list: late, early], 100) is both
+  robust.check-robust(plan-of(both.result), score-of(both.result), [list: one],
+    catalog, empty, pools, empty, [list: early, late]) is verify.feasible(0, 0)
+  optimistic-plan = batch.solved([list: batch.scheduled("A", "Alpha", 0, 1)], empty, 0)
+  cases (verify.Verification) robust.check-robust(optimistic-plan,
+      policy.score(policy.counts(1, 0, 0, 0), 0, 0), [list: one],
+      catalog, empty, pools, empty, [list: early, late]):
+    | failed(_) => true
+    | feasible(_, _) => false
+  end is true
+end
+
+check "touching closures and capacity holds leave the common middle slot":
+  one = make-job("A", 0, 3, 1, 0, 2, some(batch.scheduled("A", "Alpha", 1, 2)))
+  first = robust.scenario("first", [list: robust.room-closure("Alpha", repair.span(0, 1))],
+    empty, [list: capacity.held("a", "kit", repair.span(0, 1), 1)])
+  second = robust.scenario("second", [list: robust.room-closure("Alpha", repair.span(2, 3))],
+    empty, [list: capacity.held("b", "kit", repair.span(2, 3), 1)])
+  result = robust-result([list: one], [list: first, second], 100)
+  plan-of(result.result) is batch.solved([list: batch.scheduled("A", "Alpha", 1, 2)], empty, 1)
+  score-of(result.result) is policy.score(policy.counts(0, 1, 0, 0), 0, 1)
+  robust.check-robust(plan-of(result.result), score-of(result.result), [list: one],
+    catalog, empty, pools, empty, [list: first, second]) is verify.feasible(1, 1)
+  plan-of(robust-result([list: one], [list: first, second], 1).result) is batch.search-limit
+end
+
+check "scenario-local capacity may not be added across mutually exclusive worlds":
+  a = make-job("A", 0, 1, 1, 0, 3, none)
+  b = make-job("B", 0, 1, 1, 0, 0, none)
+  venues = [list: rooms.venue("Alpha", 20, empty, empty), rooms.venue("Beta", 20, empty, empty)]
+  two-units = [list: capacity.pool("kit", 2)]
+  left = robust.scenario("left", empty, empty, [list: capacity.held("left", "kit", repair.span(0, 1), 1)])
+  right = robust.scenario("right", empty, empty, [list: capacity.held("right", "kit", repair.span(0, 1), 1)])
+  result = robust.plan-robust([list: a, b], venues, empty, two-units, empty, [list: left, right], 1000)
+  plan-of(result.result) is batch.solved([list: batch.scheduled("A", "Alpha", 0, 1)], [list: "B"], 0)
+  robust.check-robust(plan-of(result.result), score-of(result.result), [list: a, b],
+    venues, empty, two-units, empty, [list: left, right]) is verify.feasible(1, 0)
+end
+
+check "fixed exclusive resource holds also restrict common placements":
+  mic = policy.policy-request(capacity.pool-request(batch.resource-request(batch.request("Mic",
+    rooms.meeting(repair.span(0, 1), 1, 0, 1, empty)), [list: "mic"]), empty), 3, none)
+  blocked = robust.scenario("blocked", empty, [list: batch.resource-booking("mic", repair.span(0, 1))], empty)
+  free = robust.scenario("free", empty, empty, empty)
+  result = robust-result([list: mic], [list: free, blocked], 100)
+  plan-of(result.result) is batch.solved(empty, [list: "Mic"], 0)
+end
+
+check "reject invalid scenario catalogs before any plan can be certified":
+  none-scenes = robust-result(empty, empty, 100)
+  plan-of(none-scenes.result) is batch.invalid-batch("robust planning requires 1..8 scenarios")
+  first = robust.scenario("X", empty, empty, empty)
+  plan-of(robust-result(empty, [list: first, first], 100).result) is
+    batch.invalid-batch("duplicate scenario ID: X")
+  missing = robust.scenario("bad", [list: robust.room-closure("Missing", repair.span(0, 1))], empty, empty)
+  plan-of(robust-result(empty, [list: first, missing], 100).result) is
+    batch.invalid-batch("bad: unknown closure room: Missing")
+  blank = robust.scenario(" ", empty, empty, empty)
+  plan-of(robust-result(empty, [list: blank], 100).result) is
+    batch.invalid-batch("scenario ID must not be blank")
+  invalid-hold = robust.scenario("over", empty, empty, [list: capacity.held("over", "kit", repair.span(0, 1), 2)])
+  cases (policy.PolicyReport) robust-result(empty, [list: first, invalid-hold], 100).result:
+    | policy-rejected(_) => true
+    | else => false
+  end is true
+end
+
+# Independent bounded oracle: enumerate literal candidate starts from request
+# windows and use integer-minute occupancy, not scenario materialization,
+# production alternatives, conflict predicates, or branch-and-bound scores.
+fun minutely-allowed(slot :: batch.Placement, selected :: List<batch.Placement>,
+    first :: Number, second :: Number) -> Boolean:
+  range(slot.start, slot.stop).all(lam(minute):
+    (minute <> first) and (minute <> second) and
+      not(selected.any(lam(item :: batch.Placement):
+        (item.start <= minute) and (minute < item.stop)
+      end))
+  end)
+end
+
+fun literal-choices(jobs :: List<policy.PolicyRequest>) -> List<batch.Choices>:
+  jobs.map(lam(job :: policy.PolicyRequest):
+    request = job.base.base.base
+    need = request.need
+    options = range(need.window.start, need.window.stop - need.duration + 1).map(lam(start):
+      batch.scheduled(request.id, "Alpha", start, start + need.duration)
+    end)
+    batch.choices(request.id, need.preferred, options)
+  end)
+end
+
+fun enumerate-common(pending :: List<batch.Choices>, partial :: Leaf,
+    first :: Number, second :: Number) -> List<Leaf>:
+  cases (List) pending:
+    | empty => [list: leaf(partial.placed.reverse(), partial.dropped.reverse())]
+    | link(choice, rest) =>
+      placed = choice.options.foldl(lam(slot :: batch.Placement, found :: List<Leaf>):
+        if minutely-allowed(slot, partial.placed, first, second):
+          concat-leaves(found, enumerate-common(rest, leaf(link(slot, partial.placed), partial.dropped), first, second))
+        else: found
+        end
+      end, empty)
+      concat-leaves(placed, enumerate-common(rest, leaf(partial.placed, link(choice.id, partial.dropped)), first, second))
+  end
+end
+
+fun robust-control(first :: Number, second :: Number, tier :: Number) -> Boolean:
+  jobs = [list: make-job("A", 0, 4, 1, 0, tier, some(batch.scheduled("A", "Alpha", 2, 3))),
+    make-job("B", 0, 4, 1, 1, 2, none), make-job("C", 0, 4, 2, 0, 1, none)]
+  s1 = robust.scenario("room", [list: robust.room-closure("Alpha", repair.span(first, first + 1))], empty, empty)
+  s2 = robust.scenario("pool", empty, empty, [list: capacity.held("held", "kit", repair.span(second, second + 1), 1)])
+  s3 = robust.scenario("unchanged", empty, empty, empty)
+  worlds = [list: s1, s2, s3]
+  leaves = enumerate-common(literal-choices(jobs), leaf(empty, empty), first, second)
+  best = leaves.foldl(lam(candidate :: Leaf, incumbent :: Leaf):
+    if lex-better(ref-score(candidate, jobs), ref-score(incumbent, jobs)): candidate
+    else: incumbent
+    end
+  end, leaf(empty, jobs.map(lam(job :: policy.PolicyRequest): job.base.base.base.id end)))
+  value = robust-result(jobs, worlds, 10000)
+  cases (batch.Plan) plan-of(value.result):
+    | solved(placed, dropped, shift) =>
+      (ref-score(leaf(placed, dropped), jobs) == ref-score(best, jobs)) and
+        (robust.check-robust(plan-of(value.result), score-of(value.result), jobs,
+          catalog, empty, pools, empty, worlds) == verify.feasible(placed.length(), shift)) and
+        (robust-result(jobs, worlds.reverse(), 10000) == value)
+    | else => false
+  end
+end
+
+check "32 independent exhaustive three-scenario controls":
+  range(0, 4).all(lam(first):
+    range(0, 4).all(lam(second):
+      [list: 0, 3].all(lam(tier): robust-control(first, second, tier) end)
     end)
   end) is true
 end
