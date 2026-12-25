@@ -628,3 +628,26 @@ returns no certified plan or objective. Independent replay checks placement
 feasibility and recomputes the objective from the original inputs; it does
 not make an optimality claim from a supplied report. Policy batch version 7
 is a distinct command schema, not the version 7 next-incident format.
+
+
+### Robust planning across named disruption scenarios (version 8)
+
+Use `lilt plan-batch-robust --json BATCH.json` for one common priority/stability
+plan that fits **every** declared local scenario. Version 8 has the version 7
+requests, rooms, pools, fixed reservations and state limit, plus a required
+`scenarios` array (1–8). Each scenario has an ID and explicit arrays
+`room_closures` (`room_id`, `blocked`), `equipment_holds`
+(`resource_id`, `blocked`) and `pool_holds` (`id`, `pool_id`,
+`blocked`, `units`). Empty arrays are valid. Holds are scenario-local, never
+summed across mutually exclusive worlds. A partial common schedule may be
+optimal even when every scenario separately allows a complete schedule.
+
+Reports contain sorted scenario IDs, their count, the SHA-256 of the captured
+UTF-8 schedule text, the bounded search effort, and (only if certified) the
+common plan and objective. `lilt verify-batch-robust BATCH.json REPORT.json`
+replays the supplied plan and objective against each scenario independently.
+It rejects changed captured text, unmatched IDs/count and infeasible plans;
+the hash is a reproducibility binding, not a signature. Replay checks
+feasibility and score, not optimality. Exit 4 is uncertified, with no plan or
+objective. Existing versions 1–7 are unchanged. The planner does not modify
+actual calendars or forecast disruptions.
