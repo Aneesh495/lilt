@@ -1,0 +1,114 @@
+/* Actual version-9 CLI; literal-minute independent verification of each world. */
+const assert = require("node:assert/strict");
+const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+const {spawnSync} = require("node:child_process");
+const [root,scratch] = process.argv.slice(2);
+const program=path.join(scratch,"lilt.jarr"), wrapper=path.join(root,"tools","run-cli.sh");
+let calls=0;
+function write(name,value){fs.writeFileSync(path.join(scratch,name),JSON.stringify(value));}
+function run(args,code){
+  const r=spawnSync("sh",[wrapper,program,...args],{cwd:scratch,encoding:"utf8",timeout:15000,killSignal:"SIGKILL"});
+  if(r.error)throw r.error;
+  assert.equal(r.status,code,r.stdout+r.stderr);calls++;return r;
+}
+const job=(id,priority,start,stop,duration,preferred=start)=>({id,priority,previous:null,resources:[],
+  pool_demands:[{pool_id:"kits",units:1}],meeting:{window:{start,stop},duration,preferred,attendees:4,equipment:[]}});
+const closure=(start,stop)=>({room_id:"Alpha",blocked:{start,stop}});
+const scene=(id,room_closures=[],pool_holds=[])=>({id,room_closures,pool_holds,equipment_holds:[]});
+const hold=(id,start,stop)=>({id,pool_id:"kits",blocked:{start,stop},units:1});
+const schedule=(requests,scenarios)=>({version:9,rooms:[{id:"Alpha",seats:20,equipment:[],blocked:[]}],
+  requests,pools:[{id:"kits",units:1}],pool_bookings:[],equipment_bookings:[],state_limit:1000,scenarios});
+function plan(data,code=0){
+  write("input.json",data);
+  const r=run(["plan-batch-recourse","--json","input.json"],code);
+  assert.equal(code===0?r.stderr:r.stdout,"");
+  const report=JSON.parse(code===0?r.stdout:r.stderr);
+  assert.equal(report.version,9);
+  if(code!==2)assert.equal(report.source_sha256,crypto.createHash("sha256").update(JSON.stringify(data)).digest("hex"));
+  return report;
+}
+function verify(data,report,code=0){
+  write("input.json",data);write("receipt.json",report);
+  return run(["verify-batch-recourse","input.json","receipt.json"],code);
+}
+const score=(data,receipt,scenarios,prior=[])=>{
+  const placements=receipt.plan.placements;
+  const byId=new Map(placements.map(p=>[p.request_id,p]));
+  const old=new Map(prior.map(p=>[p.request_id,p]));
+  const s={tier3:0,tier2:0,tier1:0,tier0:0,changed_prior:0,total_shift:0};
+  assert.equal(byId.size,placements.length);
+  for(const j of data.requests){
+    const p=byId.get(j.id), before=old.get(j.id);
+    if(before&&(!p||p.room_id!==before.room_id||p.start_minute!==before.start_minute))s.changed_prior++;
+    if(!p){assert.ok(receipt.plan.unplaced.includes(j.id));continue;}
+    assert.equal(p.room_id,"Alpha");assert.equal(p.stop_minute-p.start_minute,j.meeting.duration);
+    assert.ok(p.start_minute>=j.meeting.window.start&&p.stop_minute<=j.meeting.window.stop);
+    s["tier"+j.priority]++;s.total_shift+=Math.abs(p.start_minute-j.meeting.preferred);
+    assert.deepEqual(p.pool_demands,j.pool_demands);
+    for(const sc of scenarios){
+      for(let t=p.start_minute;t<p.stop_minute;t++){
+        assert.ok(!sc.room_closures.some(c=>c.blocked.start<=t&&t<c.blocked.stop));
+        const load=placements.filter(q=>q.start_minute<=t&&t<q.stop_minute).length+
+          sc.pool_holds.filter(h=>h.blocked.start<=t&&t<h.blocked.stop).reduce((a,h)=>a+h.units,0);
+        assert.ok(load<=1);
+      }
+    }
+  }
+  assert.equal(byId.size+receipt.plan.unplaced.length,data.requests.length);
+  assert.deepEqual(receipt.objective,s);
+  assert.equal(receipt.plan.total_shift_minutes,s.total_shift);
+};
+function churn(before,after){
+  const old=new Map(before.map(p=>[p.request_id,p])), next=new Map(after.map(p=>[p.request_id,p]));
+  return {moved:[...old].filter(([id,p])=>next.has(id)&&(next.get(id).room_id!==p.room_id||next.get(id).start_minute!==p.start_minute)).length,
+    removed:[...old].filter(([id])=>!next.has(id)).length,added:[...next].filter(([id])=>!old.has(id)).length};
+}
+const split=schedule([job("A",3,0,2,1)],[scene("west",[closure(1,2)]),scene("east",[closure(0,1)])]);
+const report=plan(split);
+assert.equal(report.status,"certified");assert.equal(report.common.status,"partial");
+assert.deepEqual(report.common.plan.unplaced,["A"]);assert.deepEqual(report.worlds.map(w=>w.id),["east","west"]);
+assert.equal(report.max_churn,1);assert.equal(report.worst.tier3,1);
+score(split,report.common,split.scenarios);
+for(const w of report.worlds){
+  score(split,w.result,split.scenarios.filter(s=>s.id===w.id),report.common.plan.placements);
+  assert.deepEqual(w.churn,{moved:0,removed:0,added:1});assert.equal(w.result.status,"complete");
+}
+assert.equal(report.total_visited,report.common.effort.visited+report.worlds.reduce((n,w)=>n+w.result.effort.visited,0));
+assert.match(verify(split,report).stdout,/not an optimality proof/);
+const reordered={...split,scenarios:[...split.scenarios].reverse()};
+const r2=plan(reordered);
+assert.deepEqual({...r2,source_sha256:null},{...report,source_sha256:null});
+assert.equal(verify(reordered,report,2).status,2);
+const alternate={...split,scenarios:[scene("west",[],[hold("closed",1,2)]),scene("east",[closure(0,1)])]};
+assert.equal(verify(alternate,report,2).status,2);
+const change=(f)=>{const q=structuredClone(report);f(q);verify(split,q,2);};
+change(q=>q.worlds.reverse());
+change(q=>q.worlds[1].id=q.worlds[0].id);
+change(q=>q.worlds.pop());
+change(q=>q.common.objective.tier3++);
+change(q=>q.worlds[0].result.plan.placements[0].start_minute=0);
+change(q=>q.worlds[0].result.objective.changed_prior++);
+change(q=>q.worlds[0].churn.added++);
+change(q=>q.worst.total_shift++);
+change(q=>q.max_churn++);
+change(q=>q.total_visited++);
+change(q=>q.worlds[0].result.effort.visited=1001);
+change(q=>q.common.effort.pruned=q.common.effort.visited+1);
+change(q=>q.version=8);
+change(q=>q.common.objective.extra=0);
+change(q=>q.worlds[0].result.status="partial");
+const exhausted=plan({...split,state_limit:1},4);
+assert.equal(exhausted.status,"uncertified");assert.ok(!("worlds" in exhausted)&&!("common" in exhausted));
+verify({...split,state_limit:1},exhausted,2);
+plan({...split,version:8},2);
+plan({...split,scenarios:[scene("same"),scene("same")]},2);
+const stable=schedule([job("A",3,0,4,1),job("B",1,0,4,1,3)],
+  [scene("a",[],[hold("busy",1,2)]),scene("b",[closure(2,3)])]);
+const sr=plan(stable);
+score(stable,sr.common,stable.scenarios);
+for(const w of sr.worlds){
+  score(stable,w.result,stable.scenarios.filter(s=>s.id===w.id),sr.common.plan.placements);
+  assert.deepEqual(w.churn,churn(sr.common.plan.placements,w.result.plan.placements));
+}
+verify(stable,sr);
+console.log("Recourse CLI: "+calls+" real command controls passed.");

@@ -651,3 +651,18 @@ the hash is a reproducibility binding, not a signature. Replay checks
 feasibility and score, not optimality. Exit 4 is uncertified, with no plan or
 objective. Existing versions 1–7 are unchanged. The planner does not modify
 actual calendars or forecast disruptions.
+
+### Conditional multi-scenario repair receipts (version 9)
+
+Use a version-9 schedule with the same explicit scenarios and limits as version 8:
+`lilt plan-batch-recourse --json SCHEDULE.json` creates a conditional campaign,
+then `lilt verify-batch-recourse SCHEDULE.json REPORT.json` independently replays
+the original byte-bound schedule, common plan, and every canonical scenario plan.
+The common baseline is optimized for robust feasibility and priority; each
+scenario is optimized independently relative to that chosen baseline. The
+receipt records moved, removed, and newly placed requests, each search's effort,
+worst lexicographic score, maximum churn, and total visited states. It does not
+claim a jointly optimized two-stage policy or prove search optimality on replay.
+A certified campaign exits 0 even when an individual plan is partial; a
+budget-exhausted campaign exits 4 without any certified common or world plan.
+Invalid inputs or invalid replay exit 2. No external calendars are changed.
