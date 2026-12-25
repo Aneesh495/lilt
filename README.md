@@ -561,3 +561,18 @@ inputs, plans and snapshots after the full run succeeds. Compare
 The bundled examples are not modified. To test the demo from an
 independent working directory, run
 `node tests/recovery-demo.cjs lilt.jarr`.
+
+### Typed cumulative resource pools
+
+The native `src/capacity.arr` API extends joint repair with explicitly
+declared pools of interchangeable integer units, per-request demands, and
+fixed held bookings. It preserves the room and exclusive-equipment
+constraints of `batch.ResourceRequest`. For example, three simultaneous
+one-unit demands cannot all fit a two-unit pool even if each pair fits.
+The planner checks candidate starts and each overlapping usage start
+under half-open intervals, not a minute-by-minute scan of occupancy.
+Invalid declarations and fixed overcapacity are rejected before search.
+The existing state limit continues to give an uncertified result rather
+than a partial plan. This initial typed API is exercised against an
+independent minute-index oracle and a bounded exhaustive joint planner.
+The versioned JSON entry point will be added separately.

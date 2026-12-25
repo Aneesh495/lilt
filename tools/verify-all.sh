@@ -50,6 +50,7 @@ fi
 
 if [ "$group" != cli ]; then
   for suite in \
+    verify-capacity.sh \
     verify-apply-repair.sh \
     verify-batch-bounds.sh \
     verify-batch-resources.sh \
