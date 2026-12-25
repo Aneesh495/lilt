@@ -53,6 +53,7 @@ if [ "$group" != cli ]; then
     verify-apply-repair.sh \
     verify-batch-bounds.sh \
     verify-batch-resources.sh \
+    verify-capacity.sh \
     verify-batch.sh \
     verify-equipment-bookings.sh \
     verify-gaps.sh \
