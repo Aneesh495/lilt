@@ -1,6 +1,6 @@
 provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, parse-pruned-batch, load-pruned-batch,
   batch-plan, is-batch-plan, parse-equipment-batch, load-equipment-batch,
-  parse-capacity-batch, load-capacity-batch, parse-policy-batch, load-policy-batch, pool-demand,
+  parse-capacity-batch, load-capacity-batch, parse-policy-batch, load-policy-batch, parse-robust-batch, load-robust-batch, pool-demand,
   bind, object, whole, word, words, decode-array, field, read-json, read-schedule,
   interval, catalogue, equipment-claims, equipment-bookings end
 provide-types *
@@ -14,6 +14,7 @@ import file("rooms.arr") as rooms
 import file("batch.arr") as batch
 import file("capacity.arr") as capacity
 import file("priority.arr") as policy
+import file("robust.arr") as robust
 
 # The wire format stays at this boundary. The solver only sees domain values.
 data Plan:
@@ -494,4 +495,104 @@ end
 
 fun load-policy-batch(path :: String) -> Result<PolicyBatchPlan>:
   bind(read-schedule(path), parse-policy-batch)
+end
+
+
+# Version 8 is a separate wire; v1–7 loaders and output contracts are unchanged.
+data RobustBatchPlan:
+  | robust-batch-plan(base :: PolicyBatchPlan, scenarios :: List<robust.Scenario>,
+      source-sha256 :: String)
+end
+
+fun closure-item(value :: J.JSON, path :: String) -> Result<robust.RoomClosure>:
+  bind(object(value, path), lam(obj):
+    if obj.count() <> 2: E.left(path + " must contain room_id and blocked")
+    else:
+      bind(field(obj, "room_id", path, word), lam(id):
+        bind(field(obj, "blocked", path, interval), lam(blocked):
+          if repair.valid-span(blocked): E.right(robust.room-closure(id, blocked))
+          else: E.left(path + ".blocked must have start < stop")
+          end
+        end)
+      end)
+    end
+  end)
+end
+
+fun scenario-closures(value :: J.JSON, path :: String) -> Result<List<robust.RoomClosure>>:
+  cases (J.JSON) value:
+    | j-arr(items) =>
+      if items.length() > 64: E.left(path + " allows at most 64 closures")
+      else: sequence(items, path, 0, closure-item, empty)
+      end
+    | else => E.left(path + " must be an array")
+  end
+end
+
+fun scenario-pools(value :: J.JSON, path :: String) -> Result<List<capacity.Held>>:
+  cases (J.JSON) value:
+    | j-arr(items) =>
+      if items.length() > 64: E.left(path + " allows at most 64 holds")
+      else: sequence(items, path, 0, held-pool, empty)
+      end
+    | else => E.left(path + " must be an array")
+  end
+end
+
+fun read-scenario(value :: J.JSON, path :: String) -> Result<robust.Scenario>:
+  bind(object(value, path), lam(obj):
+    if obj.count() <> 4: E.left(path + " must contain id, room_closures, equipment_holds, pool_holds")
+    else:
+      bind(field(obj, "id", path, word), lam(id):
+        bind(field(obj, "room_closures", path, scenario-closures), lam(closures):
+          bind(field(obj, "equipment_holds", path, equipment-bookings), lam(exclusive):
+            bind(field(obj, "pool_holds", path, scenario-pools), lam(held):
+              E.right(robust.scenario(id, closures, exclusive, held))
+            end)
+          end)
+        end)
+      end)
+    end
+  end)
+end
+
+fun read-scenarios(value :: J.JSON, path :: String) -> Result<List<robust.Scenario>>:
+  cases (J.JSON) value:
+    | j-arr(items) =>
+      if is-empty(items) or (items.length() > 8): E.left(path + " requires 1..8 scenarios")
+      else: sequence(items, path, 0, read-scenario, empty)
+      end
+    | else => E.left(path + " must be an array")
+  end
+end
+
+fun decode-robust-batch(value :: J.JSON, digest :: String) -> Result<RobustBatchPlan>:
+  bind(object(value, "$"), lam(obj):
+    bind(field(obj, "version", "$", whole), lam(version):
+      if version <> 8: E.left("unsupported robust schedule version: " + num-to-string(version))
+      else if obj.count() <> 8: E.left("robust schedule has unexpected or missing root fields")
+      else:
+        batch-fields(obj, "state_limit", policy-requests, lam(jobs, venues, limit):
+          bind(field(obj, "equipment_bookings", "$", equipment-bookings), lam(exclusive):
+            bind(field(obj, "pools", "$", pool-definitions), lam(pools):
+              bind(field(obj, "pool_bookings", "$", scenario-pools), lam(bookings):
+                bind(field(obj, "scenarios", "$", read-scenarios), lam(scenarios):
+                  E.right(robust-batch-plan(policy-batch-plan(jobs, venues, exclusive, pools, bookings, limit),
+                    scenarios, digest))
+                end)
+              end)
+            end)
+          end)
+        end)
+      end
+    end)
+  end)
+end
+
+fun parse-robust-batch(text :: String) -> Result<RobustBatchPlan>:
+  bind(read-json(text), lam(value): decode-robust-batch(value, native.sha256-text(text)) end)
+end
+
+fun load-robust-batch(path :: String) -> Result<RobustBatchPlan>:
+  bind(read-schedule(path), parse-robust-batch)
 end

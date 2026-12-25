@@ -1,10 +1,11 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity, reject-policy, encode-policy end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity, reject-policy, encode-policy, reject-robust, encode-robust end
 provide-types *
 
 import lilt-native as native
 import file("batch.arr") as batch
 import file("capacity.arr") as capacity
 import file("priority.arr") as policy
+import file("robust.arr") as robust
 import file("incident.arr") as incident
 import file("repair.arr") as repair
 import file("snapshot.arr") as snapshot
@@ -284,5 +285,29 @@ fun encode-policy(result :: policy.PolicyReport, jobs :: List<policy.PolicyReque
     | policy-unproved(effort) =>
       encode-with("7", batch.uncertified(effort), encode-slot, empty)
     | policy-rejected(reason) => reject-policy("invalid schedule: " + reason)
+  end
+end
+
+
+fun reject-robust(reason :: String) -> JsonReport:
+  reject-with("8", reason)
+end
+
+fun encode-robust(result :: robust.RobustReport, jobs :: List<policy.PolicyRequest>,
+    digest :: String) -> JsonReport:
+  pooled = jobs.map(lam(job :: policy.PolicyRequest): job.base end)
+  encode-slot = lam(item :: batch.Placement): placement-with-capacity(item, pooled) end
+  evidence = [list: field("scenario_ids", json-array(result.scenario-ids.map(native.json-quote))),
+    field("scenario_count", num-to-string(result.scenario-ids.length())),
+    field("source_sha256", native.json-quote(digest))]
+  cases (policy.PolicyReport) result.result:
+    | policy-certified(plan, objective, effort) =>
+      encode-with("8", batch.certified(plan, effort), encode-slot,
+        [list: field("objective", objective-record(objective))] + evidence)
+    | policy-unproved(effort) =>
+      json-report(envelope("8", "uncertified", [list:
+        field("effort", effort-record(effort)),
+        field("reason", native.json-quote("state limit exceeded; no optimal plan is certified"))] + evidence), 4)
+    | policy-rejected(reason) => reject-robust("invalid schedule: " + reason)
   end
 end

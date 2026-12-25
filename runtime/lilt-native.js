@@ -20,12 +20,13 @@
       "regular-file": ["arrow", ["String"], "Boolean"],
       "quit": ["arrow", ["Number"], "tbot"],
       "json-quote": ["arrow", ["String"], "String"],
+      "sha256-text": ["arrow", ["String"], "String"],
       "read-text": ["arrow", ["String"], "String"],
       "write-new-file": ["arrow", ["String", "String"], "String"]
     }
   },
-  nativeRequires: ["fs", "path"],
-  theModule: function(runtime, namespace, uri, json, files, either, system, fs, path) {
+  nativeRequires: ["fs", "path", "crypto"],
+  theModule: function(runtime, namespace, uri, json, files, either, system, fs, path, crypto) {
     // Pyret 0.1.30's native declarations for these functions are Any.
     // Preserve their implementations and give the checker their actual types.
     const jsonValues = runtime.getField(json, "values");
@@ -38,6 +39,11 @@
         runtime.checkString(value);
         return runtime.makeString(JSON.stringify(value));
       }, "json-quote"),
+      "sha256-text": runtime.makeFunction(function(value) {
+        runtime.checkArity(1, arguments, false);
+        runtime.checkString(value);
+        return runtime.makeString(crypto.createHash("sha256").update(runtime.unwrap(value), "utf8").digest("hex"));
+      }, "sha256-text"),
       "parse-json": runtime.getField(jsonValues, "read-json"),
       "regular-file": runtime.getField(fileValues, "is-file"),
       "read-text": runtime.getField(fileValues, "file-to-string"),

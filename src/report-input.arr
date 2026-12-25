@@ -1,4 +1,4 @@
-provide: load-report, load-closure-report, load-retry-report, load-capacity-report, load-policy-report end
+provide: load-report, load-closure-report, load-retry-report, load-capacity-report, load-policy-report, load-robust-report end
 provide-types *
 
 import either as E
@@ -318,4 +318,72 @@ end
 
 fun load-policy-report(path :: String, jobs :: List<policy.PolicyRequest>) -> Result<PolicyEvidence>:
   input.bind(read-report(path), lam(value): decode-policy-report(value, jobs) end)
+end
+
+
+# Check the shape and binding of claimed effort without treating it as an
+# optimality certificate. Independent replay below verifies only feasibility.
+fun read-robust-effort(value :: J.JSON, path :: String, limit :: Number) -> Result<Boolean>:
+  input.bind(input.object(value, path), lam(obj):
+    if obj.count() <> 2: E.left(path + " requires visited and pruned")
+    else:
+      input.bind(input.field(obj, "visited", path, input.whole), lam(visited):
+        input.bind(input.field(obj, "pruned", path, input.whole), lam(pruned):
+          if (visited < 1) or (visited > limit) or (pruned < 0) or (pruned > visited):
+            E.left(path + " is outside the declared state limit")
+          else: E.right(true)
+          end
+        end)
+      end)
+    end
+  end)
+end
+
+fun decode-robust-report(value :: J.JSON, jobs :: List<policy.PolicyRequest>,
+    ids :: List<String>, digest :: String, limit :: Number) -> Result<PolicyEvidence>:
+  pooled = jobs.map(lam(job :: policy.PolicyRequest): job.base end)
+  input.bind(input.object(value, "$"), lam(obj):
+    input.bind(input.field(obj, "version", "$", input.whole), lam(version):
+      if version <> 8: E.left("unsupported robust report version: " + num-to-string(version))
+      else if obj.count() <> 8: E.left("robust report has unexpected or missing fields")
+      else:
+        input.bind(input.field(obj, "source_sha256", "$", input.word), lam(actual):
+          if actual <> digest: E.left("robust report source digest mismatch")
+          else:
+            input.bind(input.field(obj, "scenario_ids", "$", input.words), lam(actual-ids):
+              if actual-ids <> ids.sort(): E.left("robust report scenario IDs mismatch")
+              else:
+                input.bind(input.field(obj, "scenario_count", "$", input.whole), lam(count):
+                  if count <> ids.length(): E.left("robust report scenario count mismatch")
+                  else:
+                    input.bind(input.field(obj, "effort", "$", lam(raw, at):
+                          read-robust-effort(raw, at, limit)
+                        end), lam(_effort):
+                      input.bind(input.field(obj, "status", "$", input.word), lam(status):
+                        if (status == "complete") or (status == "partial"):
+                          input.bind(input.field(obj, "plan", "$", lam(raw, at):
+                              capacity-report-plan(raw, at, status, pooled)
+                            end), lam(decoded-plan):
+                              input.bind(input.field(obj, "objective", "$", read-objective), lam(objective):
+                                E.right(policy-evidence(decoded-plan, objective))
+                              end)
+                            end)
+                        else: E.left("$.status must be complete or partial")
+                        end
+                      end)
+                    end)
+                  end
+                end)
+              end
+            end)
+          end
+        end)
+      end
+    end)
+  end)
+end
+
+fun load-robust-report(path :: String, jobs :: List<policy.PolicyRequest>,
+    ids :: List<String>, digest :: String, limit :: Number) -> Result<PolicyEvidence>:
+  input.bind(read-report(path), lam(value): decode-robust-report(value, jobs, ids, digest, limit) end)
 end
