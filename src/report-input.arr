@@ -427,10 +427,10 @@ fun read-recourse-plan(value :: J.JSON, path :: String, jobs :: List<capacity.Po
               else: capacity-report-plan(raw, at, status, jobs)
               end
             end)
-          end), lam(plan):
+          end), lam(decoded-plan):
             input.bind(input.field(obj, "objective", path, recourse-objective), lam(score):
               input.bind(input.field(obj, "effort", path, lam(raw, at): recourse-effort(raw, at, limit) end), lam(effort):
-                E.right(recourse-plan-evidence(plan, score, effort))
+                E.right(recourse-plan-evidence(decoded-plan, score, effort))
               end)
             end)
           end)
