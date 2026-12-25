@@ -303,9 +303,9 @@ fun decode-policy-report(value :: J.JSON, jobs :: List<policy.PolicyRequest>) ->
           if (status == "complete") or (status == "partial"):
             input.bind(input.field(obj, "plan", "$", lam(raw, at):
                 capacity-report-plan(raw, at, status, pooled)
-              end), lam(plan):
+              end), lam(decoded-plan):
                 input.bind(input.field(obj, "objective", "$", read-objective), lam(objective):
-                    E.right(policy-evidence(plan, objective))
+                    E.right(policy-evidence(decoded-plan, objective))
                   end)
               end)
           else: E.left("$.status must be complete or partial")

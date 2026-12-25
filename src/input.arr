@@ -436,11 +436,11 @@ fun prior-placement(value :: J.JSON, path :: String) -> Result<Option<batch.Plac
     | else =>
       bind(object(value, path), lam(obj):
         bind(field(obj, "request_id", path, word), lam(id):
-          bind(field(obj, "room_id", path, word), lam(room):
+          bind(field(obj, "room_id", path, word), lam(room-id):
             bind(field(obj, "start", path, whole), lam(start):
               bind(field(obj, "stop", path, whole), lam(stop):
                 if repair.valid-span(repair.span(start, stop)):
-                  E.right(some(batch.scheduled(id, room, start, stop)))
+                  E.right(some(batch.scheduled(id, room-id, start, stop)))
                 else: E.left(path + " must have start < stop")
                 end
               end)
