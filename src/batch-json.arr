@@ -1,9 +1,10 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity, reject-policy, encode-policy end
 provide-types *
 
 import lilt-native as native
 import file("batch.arr") as batch
 import file("capacity.arr") as capacity
+import file("priority.arr") as policy
 import file("incident.arr") as incident
 import file("repair.arr") as repair
 import file("snapshot.arr") as snapshot
@@ -257,4 +258,31 @@ end
 
 fun encode-capacity(result :: batch.SearchReport, jobs :: List<capacity.PoolRequest>) -> JsonReport:
   encode-with("6", result, lam(item :: batch.Placement): placement-with-capacity(item, jobs) end, empty)
+end
+
+fun reject-policy(reason :: String) -> JsonReport:
+  reject-with("7", reason)
+end
+
+fun objective-record(objective :: policy.Score) -> String:
+  json-object([list:
+    field("tier3", num-to-string(objective.selected.tier3)),
+    field("tier2", num-to-string(objective.selected.tier2)),
+    field("tier1", num-to-string(objective.selected.tier1)),
+    field("tier0", num-to-string(objective.selected.tier0)),
+    field("changed_prior", num-to-string(objective.changed)),
+    field("total_shift", num-to-string(objective.shift))])
+end
+
+fun encode-policy(result :: policy.PolicyReport, jobs :: List<policy.PolicyRequest>) -> JsonReport:
+  pooled = jobs.map(lam(job :: policy.PolicyRequest): job.base end)
+  encode-slot = lam(item :: batch.Placement): placement-with-capacity(item, pooled) end
+  cases (policy.PolicyReport) result:
+    | policy-certified(plan, objective, effort) =>
+      encode-with("7", batch.certified(plan, effort), encode-slot,
+        [list: field("objective", objective-record(objective))])
+    | policy-unproved(effort) =>
+      encode-with("7", batch.uncertified(effort), encode-slot, empty)
+    | policy-rejected(reason) => reject-policy("invalid schedule: " + reason)
+  end
 end

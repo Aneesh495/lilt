@@ -608,3 +608,23 @@ It does not assert optimality of an arbitrary supplied plan. Typed examples
 exercise exhaustive independent minute-index comparisons and the high-priority,
 stability and omission cases. The next milestone exposes the distinct policy
 through the versioned wire and CLI.
+
+### Version 7 priority and incumbent-stability batch
+
+The separate policy batch wire accepts all version 6 capacity fields plus a
+required priority (integer 0 through 3) and a required previous field per
+request. Previous is either null or an explicit object with request_id,
+room_id, start and stop. The previous room may be unavailable in the current
+catalogue, but the request identity and interval must be valid. These are
+caller-declared policy tiers, not demographic categories.
+
+Use `lilt plan-batch-policy --json BATCH.json` and
+`lilt verify-batch-policy BATCH.json REPORT.json`. A complete or partial
+report contains the selected counts by tier, changed_prior and total_shift
+as its objective, actual placements with capacity demands, omissions, and
+visited/pruned effort. The optimizer maximizes tier counts lexicographically,
+then minimizes changed incumbents and total shift. An exhausted search
+returns no certified plan or objective. Independent replay checks placement
+feasibility and recomputes the objective from the original inputs; it does
+not make an optimality claim from a supplied report. Policy batch version 7
+is a distinct command schema, not the version 7 next-incident format.

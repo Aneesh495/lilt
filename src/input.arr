@@ -1,6 +1,6 @@
 provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, parse-pruned-batch, load-pruned-batch,
   batch-plan, is-batch-plan, parse-equipment-batch, load-equipment-batch,
-  parse-capacity-batch, load-capacity-batch, pool-demand,
+  parse-capacity-batch, load-capacity-batch, parse-policy-batch, load-policy-batch, pool-demand,
   bind, object, whole, word, words, decode-array, field, read-json, read-schedule,
   interval, catalogue, equipment-claims, equipment-bookings end
 provide-types *
@@ -13,6 +13,7 @@ import file("repair.arr") as repair
 import file("rooms.arr") as rooms
 import file("batch.arr") as batch
 import file("capacity.arr") as capacity
+import file("priority.arr") as policy
 
 # The wire format stays at this boundary. The solver only sees domain values.
 data Plan:
@@ -31,6 +32,12 @@ end
 
 data CapacityBatchPlan:
   | capacity-batch-plan(requests :: List<capacity.PoolRequest>,
+      catalogue :: List<rooms.Room>, equipment-bookings :: List<batch.ResourceBooking>,
+      pools :: List<capacity.Pool>, pool-bookings :: List<capacity.Held>, state-limit :: Number)
+end
+
+data PolicyBatchPlan:
+  | policy-batch-plan(requests :: List<policy.PolicyRequest>,
       catalogue :: List<rooms.Room>, equipment-bookings :: List<batch.ResourceBooking>,
       pools :: List<capacity.Pool>, pool-bookings :: List<capacity.Held>, state-limit :: Number)
 end
@@ -420,4 +427,71 @@ end
 
 fun load-capacity-batch(path :: String) -> Result<CapacityBatchPlan>:
   bind(read-schedule(path), parse-capacity-batch)
+end
+
+# The policy batch v7 wire is separate from the incident command's wire.
+fun prior-placement(value :: J.JSON, path :: String) -> Result<Option<batch.Placement>>:
+  cases (J.JSON) value:
+    | j-null => E.right(none)
+    | else =>
+      bind(object(value, path), lam(obj):
+        bind(field(obj, "request_id", path, word), lam(id):
+          bind(field(obj, "room_id", path, word), lam(room):
+            bind(field(obj, "start", path, whole), lam(start):
+              bind(field(obj, "stop", path, whole), lam(stop):
+                if repair.valid-span(repair.span(start, stop)):
+                  E.right(some(batch.scheduled(id, room, start, stop)))
+                else: E.left(path + " must have start < stop")
+                end
+              end)
+            end)
+          end)
+        end)
+      end)
+  end
+end
+
+fun policy-request(value :: J.JSON, path :: String) -> Result<policy.PolicyRequest>:
+  bind(object(value, path), lam(obj):
+    bind(capacity-request(value, path), lam(base):
+      bind(field(obj, "priority", path, whole), lam(tier):
+        bind(field(obj, "previous", path, prior-placement), lam(prior):
+          if (tier < 0) or (tier > 3): E.left(path + ".priority must be 0..3")
+          else: E.right(policy.policy-request(base, tier, prior))
+          end
+        end)
+      end)
+    end)
+  end)
+end
+
+fun policy-requests(value :: J.JSON, path :: String) -> Result<List<policy.PolicyRequest>>:
+  decode-array(value, path, policy-request)
+end
+
+fun decode-policy-batch(value :: J.JSON) -> Result<PolicyBatchPlan>:
+  bind(object(value, "$"), lam(obj):
+    bind(field(obj, "version", "$", whole), lam(version):
+      if version <> 7: E.left("unsupported policy schedule version: " + num-to-string(version))
+      else:
+        batch-fields(obj, "state_limit", policy-requests, lam(jobs, venues, limit):
+          bind(field(obj, "equipment_bookings", "$", equipment-bookings), lam(exclusive):
+            bind(field(obj, "pools", "$", pool-definitions), lam(pools):
+              bind(field(obj, "pool_bookings", "$", held-pools), lam(bookings):
+                E.right(policy-batch-plan(jobs, venues, exclusive, pools, bookings, limit))
+              end)
+            end)
+          end)
+        end)
+      end
+    end)
+  end)
+end
+
+fun parse-policy-batch(text :: String) -> Result<PolicyBatchPlan>:
+  bind(read-json(text), decode-policy-batch)
+end
+
+fun load-policy-batch(path :: String) -> Result<PolicyBatchPlan>:
+  bind(read-schedule(path), parse-policy-batch)
 end

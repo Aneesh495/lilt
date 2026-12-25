@@ -1,4 +1,5 @@
-provide: load-report, load-closure-report, load-retry-report, load-capacity-report end
+provide: load-report, load-closure-report, load-retry-report, load-capacity-report, load-policy-report end
+provide-types *
 
 import either as E
 import json-structs as J
@@ -6,6 +7,7 @@ import string-dict as SD
 import lilt-native as native
 import file("batch.arr") as batch
 import file("capacity.arr") as capacity
+import file("priority.arr") as policy
 import file("incident.arr") as incident
 import file("input.arr") as input
 
@@ -267,4 +269,53 @@ end
 
 fun load-capacity-report(path :: String, jobs :: List<capacity.PoolRequest>) -> Result<batch.Plan>:
   input.bind(read-report(path), lam(value): decode-capacity-report(value, jobs) end)
+end
+
+data PolicyEvidence:
+  | policy-evidence(plan :: batch.Plan, objective :: policy.Score)
+end
+
+fun read-objective(value :: J.JSON, path :: String) -> Result<policy.Score>:
+  input.bind(input.object(value, path), lam(obj):
+    input.bind(input.field(obj, "tier3", path, total), lam(t3):
+      input.bind(input.field(obj, "tier2", path, total), lam(t2):
+        input.bind(input.field(obj, "tier1", path, total), lam(t1):
+          input.bind(input.field(obj, "tier0", path, total), lam(t0):
+            input.bind(input.field(obj, "changed_prior", path, total), lam(changed):
+              input.bind(input.field(obj, "total_shift", path, total), lam(shift):
+                E.right(policy.score(policy.counts(t3, t2, t1, t0), changed, shift))
+              end)
+            end)
+          end)
+        end)
+      end)
+    end)
+  end)
+end
+
+fun decode-policy-report(value :: J.JSON, jobs :: List<policy.PolicyRequest>) -> Result<PolicyEvidence>:
+  pooled = jobs.map(lam(job :: policy.PolicyRequest): job.base end)
+  input.bind(input.object(value, "$"), lam(obj):
+    input.bind(input.field(obj, "version", "$", input.whole), lam(version):
+      if version <> 7: E.left("unsupported policy report version: " + num-to-string(version))
+      else:
+        input.bind(input.field(obj, "status", "$", input.word), lam(status):
+          if (status == "complete") or (status == "partial"):
+            input.bind(input.field(obj, "plan", "$", lam(raw, at):
+                capacity-report-plan(raw, at, status, pooled)
+              end), lam(plan):
+                input.bind(input.field(obj, "objective", "$", read-objective), lam(objective):
+                    E.right(policy-evidence(plan, objective))
+                  end)
+              end)
+          else: E.left("$.status must be complete or partial")
+          end
+        end)
+      end
+    end)
+  end)
+end
+
+fun load-policy-report(path :: String, jobs :: List<policy.PolicyRequest>) -> Result<PolicyEvidence>:
+  input.bind(read-report(path), lam(value): decode-policy-report(value, jobs) end)
 end
