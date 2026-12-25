@@ -8,7 +8,7 @@ import file("../src/verify.arr") as verify
 catalog = [list: rooms.venue("Alpha", 20, empty, empty)]
 pools = [list: capacity.pool("kit", 1)]
 
-fun job(id :: String, start :: Number, stop :: Number, duration :: Number,
+fun make-job(id :: String, start :: Number, stop :: Number, duration :: Number,
     preferred :: Number, tier :: Number, prior :: Option<batch.Placement>) -> policy.PolicyRequest:
   policy.policy-request(capacity.pool-request(batch.resource-request(batch.request(id,
     rooms.meeting(repair.span(start, stop), duration, preferred, 4, empty)), empty),
@@ -35,9 +35,9 @@ fun score-of(value :: policy.PolicyReport) -> policy.Score:
 end
 
 check "higher priority wins over multiple lower placements":
-  high = job("H", 0, 2, 2, 0, 3, none)
-  low-a = job("A", 0, 1, 1, 0, 0, none)
-  low-b = job("B", 1, 2, 1, 1, 0, none)
+  high = make-job("H", 0, 2, 2, 0, 3, none)
+  low-a = make-job("A", 0, 1, 1, 0, 0, none)
+  low-b = make-job("B", 1, 2, 1, 1, 0, none)
   result = report([list: low-a, high, low-b], 1000)
   plan-of(result) is batch.solved([list: batch.scheduled("H", "Alpha", 0, 2)], [list: "A", "B"], 0)
   score-of(result) is policy.score(policy.counts(1, 0, 0, 0), 0, 0)
@@ -46,35 +46,35 @@ end
 
 check "preserve same-tier incumbent before preference shift and count omissions":
   previous = batch.scheduled("A", "Alpha", 1, 2)
-  a = job("A", 0, 2, 1, 0, 1, some(previous))
+  a = make-job("A", 0, 2, 1, 0, 1, some(previous))
   result = report([list: a], 100)
   plan-of(result) is batch.solved([list: previous], empty, 1)
   score-of(result) is policy.score(policy.counts(0, 0, 1, 0), 0, 1)
-  b = job("B", 1, 2, 1, 1, 3, none)
+  b = make-job("B", 1, 2, 1, 1, 3, none)
   moved = report([list: a, b], 100)
   plan-of(moved) is batch.solved([list: batch.scheduled("A", "Alpha", 0, 1),
       batch.scheduled("B", "Alpha", 1, 2)], empty, 0)
   score-of(moved) is policy.score(policy.counts(1, 0, 1, 0), 1, 0)
-  fixed-a = job("A", 1, 2, 1, 1, 1, some(previous))
+  fixed-a = make-job("A", 1, 2, 1, 1, 1, some(previous))
   omitted = report([list: fixed-a, b], 100)
   score-of(omitted) is policy.score(policy.counts(1, 0, 0, 0), 1, 0)
   plan-of(report([list: fixed-a, b], 1)) is batch.search-limit
 end
 
 check "invalid prior and tier are refused":
-  plan-of(report([list: job("A", 0, 2, 1, 0, 4, none)], 100)) is
+  plan-of(report([list: make-job("A", 0, 2, 1, 0, 4, none)], 100)) is
     batch.invalid-batch("priority tier must be 0..3: A")
-  plan-of(report([list: job("A", 0, 2, 1, 0, 1,
+  plan-of(report([list: make-job("A", 0, 2, 1, 0, 1,
     some(batch.scheduled("wrong", "Alpha", 0, 1)))], 100)) is
     batch.invalid-batch("invalid prior placement: A")
-  plan-of(report([list: job("A", 0, 2, 1, 0, 1,
+  plan-of(report([list: make-job("A", 0, 2, 1, 0, 1,
     some(batch.scheduled("A", "Alpha", 1, 1)))], 100)) is
     batch.invalid-batch("invalid prior placement: A")
 end
 
 check "independent verifier recomputes policy, not claimed optimality":
   previous = batch.scheduled("A", "Alpha", 1, 2)
-  jobs = [list: job("A", 0, 2, 1, 0, 1, some(previous))]
+  jobs = [list: make-job("A", 0, 2, 1, 0, 1, some(previous))]
   result = report(jobs, 100)
   policy.check-policy(plan-of(result), score-of(result), jobs, catalog, empty, pools, empty) is
     verify.feasible(1, 1)
@@ -181,8 +181,8 @@ fun reference(jobs :: List<policy.PolicyRequest>) -> batch.Plan:
 end
 
 fun control(tier-a :: Number, tier-b :: Number, last :: Number) -> Boolean:
-  jobs = [list: job("A", 0, 3, 1, 0, tier-a, some(batch.scheduled("A", "Alpha", 1, 2))),
-    job("B", 0, 3, 2, 1, tier-b, none), job("C", 0, 3, 1, last, 1, none)]
+  jobs = [list: make-job("A", 0, 3, 1, 0, tier-a, some(batch.scheduled("A", "Alpha", 1, 2))),
+    make-job("B", 0, 3, 2, 1, tier-b, none), make-job("C", 0, 3, 1, last, 1, none)]
   result = report(jobs, 10000)
   plan-of(result) == reference(jobs)
 end
