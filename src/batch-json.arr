@@ -1,4 +1,4 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity, reject-policy, encode-policy, reject-robust, encode-robust end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity, reject-policy, encode-policy, reject-robust, encode-robust, reject-recourse, encode-recourse end
 provide-types *
 
 import lilt-native as native
@@ -309,5 +309,55 @@ fun encode-robust(result :: robust.RobustReport, jobs :: List<policy.PolicyReque
         field("effort", effort-record(effort)),
         field("reason", native.json-quote("state limit exceeded; no optimal plan is certified"))] + evidence), 4)
     | policy-rejected(reason) => reject-robust("invalid schedule: " + reason)
+  end
+end
+
+# Version 9 is a conditional campaign, not a joint two-stage optimum.
+fun reject-recourse(reason :: String) -> JsonReport:
+  reject-with("9", reason)
+end
+
+fun recourse-plan-record(plan :: batch.Plan, objective :: policy.Score,
+    effort :: batch.SearchEffort, pooled :: List<capacity.PoolRequest>) -> String:
+  cases (batch.Plan) plan:
+    | solved(placed, unplaced, shift) =>
+      encoded = json-object([list:
+        field("placements", json-array(placed.map(lam(item :: batch.Placement):
+          placement-with-capacity(item, pooled) end))),
+        field("unplaced", json-array(unplaced.map(native.json-quote))),
+        field("total_shift_minutes", num-to-string(shift))])
+      json-object([list: field("status", native.json-quote(if is-empty(unplaced): "complete" else: "partial" end)),
+        field("plan", encoded), field("objective", objective-record(objective)), field("effort", effort-record(effort))])
+    | else => "{}"
+  end
+end
+
+fun churn-record(changes :: robust.Churn) -> String:
+  json-object([list: field("moved", num-to-string(changes.moved)),
+    field("removed", num-to-string(changes.removed)), field("added", num-to-string(changes.added))])
+end
+
+fun world-record(world :: robust.WorldResult, pooled :: List<capacity.PoolRequest>) -> String:
+  json-object([list: field("id", native.json-quote(world.id)),
+    field("result", recourse-plan-record(world.plan, world.objective, world.effort, pooled)),
+    field("churn", churn-record(world.changes))])
+end
+
+fun encode-recourse(result :: robust.RecourseReport, jobs :: List<policy.PolicyRequest>,
+    digest :: String) -> JsonReport:
+  pooled = jobs.map(lam(job :: policy.PolicyRequest): job.base end)
+  binding = [list: field("source_sha256", native.json-quote(digest))]
+  cases (robust.RecourseReport) result:
+    | recourse-certified(common, common-score, common-effort, worlds, worst, maximum, used) =>
+      json-report(envelope("9", "certified", binding + [list:
+        field("common", recourse-plan-record(common, common-score, common-effort, pooled)),
+        field("worlds", json-array(worlds.map(lam(world :: robust.WorldResult): world-record(world, pooled) end))),
+        field("worst", objective-record(worst)), field("max_churn", num-to-string(maximum)),
+        field("total_visited", num-to-string(used))]), 0)
+    | recourse-unproved(used) =>
+      json-report(envelope("9", "uncertified", binding + [list:
+        field("total_visited", num-to-string(used)),
+        field("reason", native.json-quote("state limit exhausted; no campaign is certified"))]), 4)
+    | recourse-rejected(reason) => reject-recourse("invalid schedule: " + reason)
   end
 end

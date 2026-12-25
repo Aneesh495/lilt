@@ -1,4 +1,4 @@
-provide: load-report, load-closure-report, load-retry-report, load-capacity-report, load-policy-report, load-robust-report end
+provide: load-report, load-closure-report, load-retry-report, load-capacity-report, load-policy-report, load-robust-report, load-recourse-report end
 provide-types *
 
 import either as E
@@ -8,6 +8,7 @@ import lilt-native as native
 import file("batch.arr") as batch
 import file("capacity.arr") as capacity
 import file("priority.arr") as policy
+import file("robust.arr") as robust
 import file("incident.arr") as incident
 import file("input.arr") as input
 
@@ -386,4 +387,140 @@ end
 fun load-robust-report(path :: String, jobs :: List<policy.PolicyRequest>,
     ids :: List<String>, digest :: String, limit :: Number) -> Result<PolicyEvidence>:
   input.bind(read-report(path), lam(value): decode-robust-report(value, jobs, ids, digest, limit) end)
+end
+
+data RecoursePlanEvidence:
+  | recourse-plan-evidence(plan :: batch.Plan, objective :: policy.Score, effort :: batch.SearchEffort)
+end
+
+fun recourse-objective(value :: J.JSON, path :: String) -> Result<policy.Score>:
+  input.bind(input.object(value, path), lam(obj):
+    if obj.count() <> 6: E.left(path + " requires exactly six score fields")
+    else: read-objective(value, path)
+    end
+  end)
+end
+
+fun recourse-effort(value :: J.JSON, path :: String, limit :: Number) -> Result<batch.SearchEffort>:
+  input.bind(read-robust-effort(value, path, limit), lam(_valid):
+    input.bind(input.object(value, path), lam(obj):
+      input.bind(input.field(obj, "visited", path, input.whole), lam(visited):
+        input.bind(input.field(obj, "pruned", path, input.whole), lam(pruned):
+          E.right(batch.search-effort(visited, pruned))
+        end)
+      end)
+    end)
+  end)
+end
+
+fun read-recourse-plan(value :: J.JSON, path :: String, jobs :: List<capacity.PoolRequest>,
+    limit :: Number) -> Result<RecoursePlanEvidence>:
+  input.bind(input.object(value, path), lam(obj):
+    if obj.count() <> 4: E.left(path + " requires status, plan, objective and effort")
+    else:
+      input.bind(input.field(obj, "status", path, input.word), lam(status):
+        if (status <> "complete") and (status <> "partial"): E.left(path + ".status is invalid")
+        else:
+          input.bind(input.field(obj, "plan", path, lam(raw, at):
+            input.bind(input.object(raw, at), lam(plan-fields):
+              if plan-fields.count() <> 3: E.left(at + " requires exactly three plan fields")
+              else: capacity-report-plan(raw, at, status, jobs)
+              end
+            end)
+          end), lam(decoded-plan):
+            input.bind(input.field(obj, "objective", path, recourse-objective), lam(score):
+              input.bind(input.field(obj, "effort", path, lam(raw, at): recourse-effort(raw, at, limit) end), lam(effort):
+                E.right(recourse-plan-evidence(decoded-plan, score, effort))
+              end)
+            end)
+          end)
+        end
+      end)
+    end
+  end)
+end
+
+fun read-churn(value :: J.JSON, path :: String) -> Result<robust.Churn>:
+  input.bind(input.object(value, path), lam(obj):
+    if obj.count() <> 3: E.left(path + " requires moved, removed and added")
+    else:
+      input.bind(input.field(obj, "moved", path, total), lam(moved):
+        input.bind(input.field(obj, "removed", path, total), lam(removed):
+          input.bind(input.field(obj, "added", path, total), lam(added):
+            E.right(robust.churn(moved, removed, added))
+          end)
+        end)
+      end)
+    end
+  end)
+end
+
+fun read-world(value :: J.JSON, path :: String, jobs :: List<capacity.PoolRequest>,
+    limit :: Number) -> Result<robust.WorldResult>:
+  input.bind(input.object(value, path), lam(obj):
+    if obj.count() <> 3: E.left(path + " requires id, result and churn")
+    else:
+      input.bind(input.field(obj, "id", path, input.word), lam(id):
+        input.bind(input.field(obj, "result", path, lam(raw, at):
+          read-recourse-plan(raw, at, jobs, limit) end), lam(result):
+          input.bind(input.field(obj, "churn", path, read-churn), lam(changes):
+            E.right(robust.world-result(id, result.plan, result.objective, changes, result.effort))
+          end)
+        end)
+      end)
+    end
+  end)
+end
+
+fun decode-recourse-report(value :: J.JSON, jobs :: List<policy.PolicyRequest>,
+    ids :: List<String>, digest :: String, limit :: Number) -> Result<robust.RecourseReport>:
+  pooled = jobs.map(lam(job :: policy.PolicyRequest): job.base end)
+  input.bind(input.object(value, "$"), lam(obj):
+    input.bind(input.field(obj, "version", "$", input.whole), lam(version):
+      if version <> 9: E.left("unsupported recourse report version")
+      else if obj.count() <> 8: E.left("recourse report has unexpected or missing fields")
+      else:
+        input.bind(input.field(obj, "source_sha256", "$", input.word), lam(actual):
+          if actual <> digest: E.left("recourse report source digest mismatch")
+          else:
+            input.bind(input.field(obj, "status", "$", input.word), lam(status):
+              if status <> "certified": E.left("recourse report is not certified")
+              else:
+                input.bind(input.field(obj, "common", "$", lam(raw, at):
+                  read-recourse-plan(raw, at, pooled, limit) end), lam(common):
+                  input.bind(input.field(obj, "worlds", "$", lam(raw, at):
+                    cases (J.JSON) raw:
+                      | j-arr(items) =>
+                        if items.length() <> ids.length(): E.left(at + " scenario count mismatch")
+                        else: input.decode-array(raw, at, lam(item, item-path): read-world(item, item-path, pooled, limit) end)
+                        end
+                      | else => E.left(at + " must be an array")
+                    end
+                  end), lam(worlds :: List<robust.WorldResult>):
+                    if worlds.map(lam(world :: robust.WorldResult): world.id end) <> ids.sort():
+                      E.left("recourse report scenario IDs mismatch")
+                    else:
+                      input.bind(input.field(obj, "worst", "$", recourse-objective), lam(worst):
+                        input.bind(input.field(obj, "max_churn", "$", total), lam(maximum):
+                          input.bind(input.field(obj, "total_visited", "$", total), lam(used):
+                            E.right(robust.recourse-certified(common.plan, common.objective,
+                              common.effort, worlds, worst, maximum, used))
+                          end)
+                        end)
+                      end)
+                    end
+                  end)
+                end)
+              end
+            end)
+          end
+        end)
+      end
+    end)
+  end)
+end
+
+fun load-recourse-report(path :: String, jobs :: List<policy.PolicyRequest>,
+    ids :: List<String>, digest :: String, limit :: Number) -> Result<robust.RecourseReport>:
+  input.bind(read-report(path), lam(value): decode-recourse-report(value, jobs, ids, digest, limit) end)
 end

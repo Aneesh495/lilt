@@ -1,6 +1,6 @@
 provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, parse-pruned-batch, load-pruned-batch,
   batch-plan, is-batch-plan, parse-equipment-batch, load-equipment-batch,
-  parse-capacity-batch, load-capacity-batch, parse-policy-batch, load-policy-batch, parse-robust-batch, load-robust-batch, pool-demand,
+  parse-capacity-batch, load-capacity-batch, parse-policy-batch, load-policy-batch, parse-robust-batch, load-robust-batch, parse-recourse-batch, load-recourse-batch, pool-demand,
   bind, object, whole, word, words, decode-array, field, read-json, read-schedule,
   interval, catalogue, equipment-claims, equipment-bookings end
 provide-types *
@@ -566,10 +566,10 @@ fun read-scenarios(value :: J.JSON, path :: String) -> Result<List<robust.Scenar
   end
 end
 
-fun decode-robust-batch(value :: J.JSON, digest :: String) -> Result<RobustBatchPlan>:
+fun decode-robust-batch(value :: J.JSON, digest :: String, expected :: Number) -> Result<RobustBatchPlan>:
   bind(object(value, "$"), lam(obj):
     bind(field(obj, "version", "$", whole), lam(version):
-      if version <> 8: E.left("unsupported robust schedule version: " + num-to-string(version))
+      if version <> expected: E.left("unsupported robust schedule version: " + num-to-string(version))
       else if obj.count() <> 8: E.left("robust schedule has unexpected or missing root fields")
       else:
         batch-fields(obj, "state_limit", policy-requests, lam(jobs, venues, limit):
@@ -590,9 +590,17 @@ fun decode-robust-batch(value :: J.JSON, digest :: String) -> Result<RobustBatch
 end
 
 fun parse-robust-batch(text :: String) -> Result<RobustBatchPlan>:
-  bind(read-json(text), lam(value): decode-robust-batch(value, native.sha256-text(text)) end)
+  bind(read-json(text), lam(value): decode-robust-batch(value, native.sha256-text(text), 8) end)
 end
 
 fun load-robust-batch(path :: String) -> Result<RobustBatchPlan>:
   bind(read-schedule(path), parse-robust-batch)
+end
+
+fun parse-recourse-batch(text :: String) -> Result<RobustBatchPlan>:
+  bind(read-json(text), lam(value): decode-robust-batch(value, native.sha256-text(text), 9) end)
+end
+
+fun load-recourse-batch(path :: String) -> Result<RobustBatchPlan>:
+  bind(read-schedule(path), parse-recourse-batch)
 end
