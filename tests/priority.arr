@@ -363,7 +363,7 @@ check "conditional recourse recovers distinct scenario-local schedules with one 
   robust.plan-recourse([list: one], catalog, empty, pools, empty, worlds.reverse(), 1000) is value
   cases (robust.RecourseReport) value:
     | recourse-certified(common, objective, effort, reports, worst, maximum, used) =>
-      common == batch.solved(empty, [list: "A"], 0) and
+      (common == batch.solved(empty, [list: "A"], 0)) and
         (objective == policy.score(policy.counts(0, 0, 0, 0), 0, 0)) and
         (reports.map(lam(w :: robust.WorldResult): w.id end) == [list: "early", "late"]) and
         (reports.map(lam(w :: robust.WorldResult): w.plan end) == [list:
@@ -371,8 +371,8 @@ check "conditional recourse recovers distinct scenario-local schedules with one 
           batch.solved([list: batch.scheduled("A", "Alpha", 0, 1)], empty, 0)]) and
         (reports.all(lam(w :: robust.WorldResult): w.changes == robust.churn(0, 0, 1) end)) and
         (worst == policy.score(policy.counts(1, 0, 0, 0), 0, 1)) and (maximum == 1) and
-        (used == effort.visited + reports.foldl(lam(w :: robust.WorldResult, sum :: Number):
-          sum + w.effort.visited end, 0)) and (used <= 1000)
+        (used == (effort.visited + reports.foldl(lam(w :: robust.WorldResult, sum :: Number):
+          sum + w.effort.visited end, 0))) and (used <= 1000)
     | else => false
   end is true
   cases (robust.RecourseReport) value:
@@ -427,4 +427,59 @@ check "shared feasible prior is retained and replay rejects a false effort aggre
     | else => false
   end is true
   robust.check-recourse(value, [list: a], catalog, empty, pools, empty, worlds, 1000) is true
+end
+
+# Independent conditional frontier: every literal minute placement or skip is
+# enumerated, then the complete-leaf score is compared with the native result.
+fun reference-priors(jobs :: List<policy.PolicyRequest>, common :: List<batch.Placement>)
+    -> List<policy.PolicyRequest>:
+  jobs.map(lam(job :: policy.PolicyRequest):
+    prior = cases (List) common.filter(lam(slot :: batch.Placement):
+        slot.request-id == job.base.base.base.id end):
+      | empty => none
+      | link(slot, _) => some(slot)
+    end
+    policy.policy-request(job.base, job.tier, prior)
+  end)
+end
+
+fun reference-world(jobs :: List<policy.PolicyRequest>, blocked :: Number,
+    result :: robust.WorldResult) -> Boolean:
+  leaves = enumerate-common(literal-choices(jobs), leaf(empty, empty), blocked, -1)
+  best = leaves.foldl(lam(candidate :: Leaf, incumbent :: Leaf):
+    if lex-better(ref-score(candidate, jobs), ref-score(incumbent, jobs)): candidate
+    else: incumbent
+    end
+  end, leaf(empty, jobs.map(lam(job :: policy.PolicyRequest): job.base.base.base.id end)))
+  cases (batch.Plan) result.plan:
+    | solved(placed, dropped, _) => ref-score(leaf(placed, dropped), jobs) == ref-score(best, jobs)
+    | else => false
+  end
+end
+
+fun recourse-control(first :: Number, second :: Number) -> Boolean:
+  jobs = [list: make-job("A", 0, 4, 1, 0, 3, none),
+    make-job("B", 0, 4, 2, 1, 2, none), make-job("C", 0, 4, 1, 2, 1, none)]
+  s1 = robust.scenario("a", [list: robust.room-closure("Alpha", repair.span(first, first + 1))], empty, empty)
+  s2 = robust.scenario("b", [list: robust.room-closure("Alpha", repair.span(second, second + 1))], empty, empty)
+  worlds = [list: s1, s2]
+  value = robust.plan-recourse(jobs, catalog, empty, pools, empty, worlds, 10000)
+  cases (robust.RecourseReport) value:
+    | recourse-certified(common, _, _, reports, _, _, _) =>
+      cases (batch.Plan) common:
+        | solved(slots, _, _) =>
+          local-jobs = reference-priors(jobs, slots)
+          reports.all(lam(w :: robust.WorldResult):
+            reference-world(local-jobs, if w.id == "a": first else: second end, w)
+          end) and robust.check-recourse(value, jobs, catalog, empty, pools, empty, worlds, 10000)
+        | else => false
+      end
+    | else => false
+  end
+end
+
+check "16 native independent conditional recourse controls":
+  range(0, 4).all(lam(first):
+    range(0, 4).all(lam(second): recourse-control(first, second) end)
+  end) is true
 end

@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-sh "$here/check-pyret.sh" tests/priority.arr 57
+sh "$here/check-pyret.sh" tests/priority.arr 58
