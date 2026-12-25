@@ -25,6 +25,7 @@ if [ "$group" != typed ]; then
   sh "$here/build-cli.sh" "$program"
 
   for suite in \
+    verify-capacity-cli.sh \
     verify-cli.sh \
     verify-apply-repair-cli.sh \
     verify-batch-cli.sh \

@@ -4,6 +4,8 @@ import lilt-native as native
 import file("../src/input.arr") as input
 import file("../src/rooms.arr") as rooms
 import file("../src/batch.arr") as batch
+import file("../src/capacity.arr") as capacity
+import file("../src/capacity-verify.arr") as capacity-verify
 import file("../src/batch-json.arr") as batch-json
 import file("../src/report.arr") as report
 import file("../src/report-input.arr") as report-input
@@ -12,7 +14,7 @@ import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
 import file("../src/snapshot.arr") as snapshot
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json [--output FILE]\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json [--output FILE]"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt plan-batch-capacity --json BATCH.json\n       lilt verify-batch-capacity BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json [--output FILE]\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json [--output FILE]"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -136,6 +138,52 @@ fun run-equipment-batch(path :: String, explain :: Boolean) block:
         else:
           show-json(batch-json.encode-equipment(batch.plan-resources-with-bookings(plan.requests,
             plan.catalogue, plan.bookings, plan.state-limit), plan.requests))
+        end
+    end
+  end
+end
+
+fun run-capacity-batch(path :: String) block:
+  if not(regular-path(path)):
+    show-json(batch-json.reject-capacity(regular-path-error(path)))
+  else:
+    cases (E.Either) input.load-capacity-batch(path):
+      | left(problem) => show-json(batch-json.reject-capacity(problem))
+      | right(schedule) =>
+        result = capacity.plan-capacity-report(schedule.requests, schedule.catalogue,
+          schedule.equipment-bookings, schedule.pools, schedule.pool-bookings, schedule.state-limit)
+        cases (batch.SearchReport) result:
+          | certified(plan, _) =>
+            cases (verify.Verification) capacity-verify.check-capacity(plan, schedule.requests,
+                schedule.catalogue, schedule.equipment-bookings, schedule.pools, schedule.pool-bookings):
+              | failed(reason) => show-json(batch-json.reject-capacity("capacity verification failed: " + reason))
+              | feasible(_, _) => show-json(batch-json.encode-capacity(result, schedule.requests))
+            end
+          | else => show-json(batch-json.encode-capacity(result, schedule.requests))
+        end
+    end
+  end
+end
+
+fun run-capacity-verification(schedule-path :: String, report-path :: String) block:
+  if not(regular-path(schedule-path)): fail(regular-path-error(schedule-path))
+  else if not(regular-path(report-path)): fail(regular-path-error(report-path))
+  else:
+    cases (E.Either) input.load-capacity-batch(schedule-path):
+      | left(problem) => fail(problem)
+      | right(schedule) =>
+        cases (E.Either) report-input.load-capacity-report(report-path, schedule.requests):
+          | left(problem) => fail(problem)
+          | right(plan) =>
+            cases (verify.Verification) capacity-verify.check-capacity(plan, schedule.requests,
+                schedule.catalogue, schedule.equipment-bookings, schedule.pools, schedule.pool-bookings):
+              | failed(reason) => fail(reason)
+              | feasible(count, shift) => block:
+                print("Feasible: " + num-to-string(count) + " placed, total shift " +
+                  num-to-string(shift) + " minutes, capacity verified\n")
+                native.quit(0)
+              end
+            end
         end
     end
   end
@@ -452,6 +500,7 @@ fun run-verification-args(command :: String, rest :: List<String>) block:
           else if command == "repair-room-closures-with-retries": repair-with-retries(schedule, report-path)
           else if command == "verify-room-closure": verify-closure(schedule, report-path, false)
           else if command == "verify-room-closures": verify-closure(schedule, report-path, true)
+          else if command == "verify-batch-capacity": run-capacity-verification(schedule, report-path)
           else: run-verification(schedule, report-path)
           end
         | empty => invalid-report-arguments(command)
@@ -473,16 +522,17 @@ fun run-arguments(command :: String, rest :: List<String>) block:
     | empty => fail(usage)
     | link(first, extra) =>
       explain = (command == "plan-batch-equipment") and (first == "--explain-json")
-      if explain or (((command == "plan-batch-pruned") or (command == "plan-batch-equipment")) and (first == "--json")):
+      if explain or (((command == "plan-batch-pruned") or (command == "plan-batch-equipment") or (command == "plan-batch-capacity")) and (first == "--json")):
         cases (List) extra:
           | link(path, tail) =>
             if not(is-empty(tail)): fail(usage)
             else if command == "plan-batch-equipment": run-equipment-batch(path, explain)
+            else if command == "plan-batch-capacity": run-capacity-batch(path)
             else: run-json-batch(path)
             end
           | empty => fail(usage)
         end
-      else if is-empty(extra) and (command <> "plan-batch-equipment"): run-file(command, first)
+      else if is-empty(extra) and (command <> "plan-batch-equipment") and (command <> "plan-batch-capacity"): run-file(command, first)
       else: fail(usage)
       end
   end
@@ -503,12 +553,12 @@ cases (List) args:
       | command == "repair-room-closures" then: run-closure-args(rest, true)
       | command == "verify-room-closures-with-retries" then: run-retry-report-args(rest, false)
       | command == "apply-room-closures-with-retries" then: run-retry-report-args(rest, true)
-      | (command == "verify-batch-equipment") or (command == "verify-room-closure") or
+      | (command == "verify-batch-equipment") or (command == "verify-batch-capacity") or (command == "verify-room-closure") or
           (command == "verify-room-closures") or (command == "apply-room-closures") or
           (command == "prepare-next-incident") or (command == "repair-room-closures-with-retries") then:
         run-verification-args(command, rest)
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
-          (command == "plan-batch-equipment") then:
+          (command == "plan-batch-equipment") or (command == "plan-batch-capacity") then:
         run-arguments(command, rest)
       | otherwise: fail(usage)
     end

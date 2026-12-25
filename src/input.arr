@@ -1,5 +1,6 @@
 provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, parse-pruned-batch, load-pruned-batch,
   batch-plan, is-batch-plan, parse-equipment-batch, load-equipment-batch,
+  parse-capacity-batch, load-capacity-batch, pool-demand,
   bind, object, whole, word, words, decode-array, field, read-json, read-schedule,
   interval, catalogue, equipment-claims, equipment-bookings end
 provide-types *
@@ -11,6 +12,7 @@ import string-dict as SD
 import file("repair.arr") as repair
 import file("rooms.arr") as rooms
 import file("batch.arr") as batch
+import file("capacity.arr") as capacity
 
 # The wire format stays at this boundary. The solver only sees domain values.
 data Plan:
@@ -25,6 +27,12 @@ end
 data EquipmentBatchPlan:
   | equipment-batch-plan(requests :: List<batch.ResourceRequest>,
       catalogue :: List<rooms.Room>, bookings :: List<batch.ResourceBooking>, state-limit :: Number)
+end
+
+data CapacityBatchPlan:
+  | capacity-batch-plan(requests :: List<capacity.PoolRequest>,
+      catalogue :: List<rooms.Room>, equipment-bookings :: List<batch.ResourceBooking>,
+      pools :: List<capacity.Pool>, pool-bookings :: List<capacity.Held>, state-limit :: Number)
 end
 
 type JsonFields = SD.StringDict<J.JSON>
@@ -323,4 +331,93 @@ end
 
 fun load-equipment-batch(path :: String) -> Result<EquipmentBatchPlan>:
   bind(read-schedule(path), parse-equipment-batch)
+end
+
+# Version 6 is a separate explicit wire contract for cumulative capacity.
+fun pool-demand(value :: J.JSON, path :: String) -> Result<capacity.Demand>:
+  bind(object(value, path), lam(obj):
+    bind(field(obj, "pool_id", path, word), lam(id):
+      bind(field(obj, "units", path, whole), lam(units):
+        E.right(capacity.demand(id, units))
+      end)
+    end)
+  end)
+end
+
+fun pool-demands(value :: J.JSON, path :: String) -> Result<List<capacity.Demand>>:
+  decode-array(value, path, pool-demand)
+end
+
+fun capacity-request(value :: J.JSON, path :: String) -> Result<capacity.PoolRequest>:
+  bind(object(value, path), lam(obj):
+    bind(equipment-request(value, path), lam(base):
+      bind(field(obj, "pool_demands", path, pool-demands), lam(demands):
+        E.right(capacity.pool-request(base, demands))
+      end)
+    end)
+  end)
+end
+
+fun capacity-requests(value :: J.JSON, path :: String) -> Result<List<capacity.PoolRequest>>:
+  decode-array(value, path, capacity-request)
+end
+
+fun pool-definition(value :: J.JSON, path :: String) -> Result<capacity.Pool>:
+  bind(object(value, path), lam(obj):
+    bind(field(obj, "id", path, word), lam(id):
+      bind(field(obj, "units", path, whole), lam(units):
+        E.right(capacity.pool(id, units))
+      end)
+    end)
+  end)
+end
+
+fun pool-definitions(value :: J.JSON, path :: String) -> Result<List<capacity.Pool>>:
+  decode-array(value, path, pool-definition)
+end
+
+fun held-pool(value :: J.JSON, path :: String) -> Result<capacity.Held>:
+  bind(object(value, path), lam(obj):
+    bind(field(obj, "id", path, word), lam(id):
+      bind(field(obj, "pool_id", path, word), lam(pool-id):
+        bind(field(obj, "blocked", path, interval), lam(blocked):
+          bind(field(obj, "units", path, whole), lam(units):
+            E.right(capacity.held(id, pool-id, blocked, units))
+          end)
+        end)
+      end)
+    end)
+  end)
+end
+
+fun held-pools(value :: J.JSON, path :: String) -> Result<List<capacity.Held>>:
+  decode-array(value, path, held-pool)
+end
+
+fun decode-capacity-batch(value :: J.JSON) -> Result<CapacityBatchPlan>:
+  bind(object(value, "$"), lam(obj):
+    bind(field(obj, "version", "$", whole), lam(version):
+      if version <> 6:
+        E.left("unsupported capacity schedule version: " + num-to-string(version))
+      else:
+        batch-fields(obj, "state_limit", capacity-requests, lam(jobs, venues, limit):
+          bind(field(obj, "equipment_bookings", "$", equipment-bookings), lam(exclusive):
+            bind(field(obj, "pools", "$", pool-definitions), lam(pools):
+              bind(field(obj, "pool_bookings", "$", held-pools), lam(bookings):
+                E.right(capacity-batch-plan(jobs, venues, exclusive, pools, bookings, limit))
+              end)
+            end)
+          end)
+        end)
+      end
+    end)
+  end)
+end
+
+fun parse-capacity-batch(text :: String) -> Result<CapacityBatchPlan>:
+  bind(read-json(text), decode-capacity-batch)
+end
+
+fun load-capacity-batch(path :: String) -> Result<CapacityBatchPlan>:
+  bind(read-schedule(path), parse-capacity-batch)
 end

@@ -225,3 +225,8 @@ fun plan-capacity(jobs :: List<PoolRequest>, catalog :: List<rooms.Room>,
     bookings :: List<Held>, limit :: Number) -> batch.Plan:
   batch.report-plan(plan-capacity-report(jobs, catalog, exclusive-bookings, pools, bookings, limit))
 end
+
+fun sorted-demands(demands :: List<Demand>) -> List<Demand>:
+  demands.sort-by(lam(a :: Demand, b :: Demand): a.pool-id < b.pool-id end,
+    lam(a :: Demand, b :: Demand): a.pool-id == b.pool-id end)
+end
