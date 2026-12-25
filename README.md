@@ -576,3 +576,17 @@ The existing state limit continues to give an uncertified result rather
 than a partial plan. This initial typed API is exercised against an
 independent minute-index oracle and a bounded exhaustive joint planner.
 The versioned JSON entry point will be added separately.
+
+### Cumulative capacity across interchangeable resources (version 6)
+
+Use `lilt plan-batch-capacity --json BATCH.json` and
+`lilt verify-batch-capacity BATCH.json REPORT.json`. The v6 schedule includes
+`pools` as `{id,units}`, `pool_bookings` as `{id,pool_id,blocked,units}`,
+each request's `pool_demands` as `{pool_id,units}`, the existing explicit
+exclusive `resources` and `equipment_bookings`, rooms and `state_limit`.
+A completed or partial report lists both the named exclusive resources and
+the exact declared capacity demands for each placement. Exhaustion is
+uncertified, not a partial optimality claim. The verifier independently
+checks the original request partition, rooms and exclusive bookings, shift,
+and cumulative capacity using an event-delta sweep with releases before
+acquires at equal endpoints. It establishes feasibility, not optimality.

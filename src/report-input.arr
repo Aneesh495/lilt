@@ -1,10 +1,11 @@
-provide: load-report, load-closure-report, load-retry-report end
+provide: load-report, load-closure-report, load-retry-report, load-capacity-report end
 
 import either as E
 import json-structs as J
 import string-dict as SD
 import lilt-native as native
 import file("batch.arr") as batch
+import file("capacity.arr") as capacity
 import file("incident.arr") as incident
 import file("input.arr") as input
 
@@ -211,4 +212,59 @@ fun load-retry-report(path :: String, jobs :: List<batch.ResourceRequest>,
     kept :: List<incident.Booking>, ids :: List<String>, deferred :: List<incident.Booking>)
     -> Result<batch.Plan>:
   input.bind(read-report(path), lam(value): decode-retry-report(value, jobs, kept, ids, deferred) end)
+end
+
+fun read-capacity-placement(value :: J.JSON, path :: String, jobs :: List<capacity.PoolRequest>)
+    -> Result<batch.Placement>:
+  base = jobs.map(lam(job :: capacity.PoolRequest): job.base end)
+  input.bind(placement(value, path, base), lam(item :: batch.Placement):
+    input.bind(input.object(value, path), lam(obj):
+      input.bind(input.field(obj, "pool_demands", path,
+        lam(raw, at): input.decode-array(raw, at, input.pool-demand) end),
+        lam(demands :: List<capacity.Demand>):
+          expected = capacity.sorted-demands(capacity.demands-for(item.request-id, jobs))
+          if capacity.sorted-demands(demands) == expected: E.right(item)
+          else: E.left(path + ".pool_demands: pool demands do not match schedule")
+          end
+        end)
+    end)
+  end)
+end
+
+fun capacity-report-plan(value :: J.JSON, path :: String, status :: String,
+    jobs :: List<capacity.PoolRequest>) -> Result<batch.Plan>:
+  input.bind(input.object(value, path), lam(obj):
+    input.bind(input.field(obj, "placements", path, lam(raw, at):
+      input.decode-array(raw, at, lam(item, entry): read-capacity-placement(item, entry, jobs) end)
+    end), lam(placed):
+      input.bind(input.field(obj, "unplaced", path, input.words), lam(unplaced):
+        input.bind(input.field(obj, "total_shift_minutes", path, total), lam(shift):
+          if (status == "complete") <> is-empty(unplaced):
+            E.left("$.status does not match the unplaced list")
+          else: E.right(batch.solved(placed, unplaced, shift))
+          end
+        end)
+      end)
+    end)
+  end)
+end
+
+fun decode-capacity-report(value :: J.JSON, jobs :: List<capacity.PoolRequest>) -> Result<batch.Plan>:
+  input.bind(input.object(value, "$"), lam(obj):
+    input.bind(input.field(obj, "version", "$", input.whole), lam(version):
+      if version <> 6: E.left("unsupported capacity report version: " + num-to-string(version))
+      else:
+        input.bind(input.field(obj, "status", "$", input.word), lam(status):
+          if (status == "complete") or (status == "partial"):
+            input.field(obj, "plan", "$", lam(raw, at): capacity-report-plan(raw, at, status, jobs) end)
+          else: E.left("$.status must be complete or partial")
+          end
+        end)
+      end
+    end)
+  end)
+end
+
+fun load-capacity-report(path :: String, jobs :: List<capacity.PoolRequest>) -> Result<batch.Plan>:
+  input.bind(read-report(path), lam(value): decode-capacity-report(value, jobs) end)
 end

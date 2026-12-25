@@ -2,6 +2,8 @@ import file("../src/capacity.arr") as capacity
 import file("../src/batch.arr") as batch
 import file("../src/rooms.arr") as rooms
 import file("../src/repair.arr") as repair
+import file("../src/verify.arr") as verify
+import file("../src/capacity-verify.arr") as independent
 
 catalog = [list: rooms.venue("Alpha", 20, [list: "a"], empty),
   rooms.venue("Beta", 20, [list: "b"], empty),
@@ -152,4 +154,19 @@ check "18 full schedules agree with independent exhaustive search":
       range(0, 3).all(lam(preferred): schedule-control(units, held-start, preferred) end)
     end)
   end) is true
+end
+
+check "independent capacity verifier rejects three-way overflow and allows adjacent stops":
+  independent.check-capacity(batch.solved([list: pa, pb], [list: "C"], 0),
+    [list: a, b, c], catalog, empty, pools, empty) is verify.feasible(2, 0)
+  independent.check-capacity(batch.solved([list: pa, pb, batch.scheduled("C", "Gamma", 0, 1)], empty, 0),
+    [list: a, b, c], catalog, empty, pools, empty) is verify.failed("pool capacity exceeded: kits")
+  independent.check-capacity(batch.solved([list: pa, pb, pc-later], empty, 1),
+    [list: a, b, job("C", "c", 0, 2, 1, 0, 1)], catalog, empty, pools, empty) is verify.feasible(3, 1)
+  independent.check-capacity(batch.solved([list: pa, pb], empty, 0),
+    [list: a, b], catalog, empty, pools,
+    [list: capacity.held("H", "kits", repair.span(-1, 0), 2)]) is verify.feasible(2, 0)
+  independent.check-capacity(batch.solved([list: pa, pb], empty, 0),
+    [list: a, b], catalog, empty, pools,
+    [list: capacity.held("H", "kits", repair.span(0, 1), 1)]) is verify.failed("pool capacity exceeded: kits")
 end

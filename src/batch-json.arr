@@ -1,8 +1,9 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity end
 provide-types *
 
 import lilt-native as native
 import file("batch.arr") as batch
+import file("capacity.arr") as capacity
 import file("incident.arr") as incident
 import file("repair.arr") as repair
 import file("snapshot.arr") as snapshot
@@ -233,4 +234,27 @@ fun encode-next-incident(plan :: incident-input.ClosurePlan) -> JsonReport:
     field("rooms", json-array(plan.catalogue.map(room-record))),
     field("timetable", json-array(plan.timetable.map(snapshot-booking))),
     field("equipment_bookings", json-array(plan.bookings.map(outside-record)))]), 0)
+end
+
+fun demand-record(item :: capacity.Demand) -> String:
+  json-object([list: field("pool_id", native.json-quote(item.pool-id)),
+    field("units", num-to-string(item.units))])
+end
+
+fun placement-with-capacity(item :: batch.Placement, jobs :: List<capacity.PoolRequest>) -> String:
+  base = jobs.map(lam(job :: capacity.PoolRequest): job.base end)
+  claims = batch.claims-for(item.request-id, base).sort-by(
+    lam(a :: String, b :: String): a < b end, lam(a :: String, b :: String): a == b end)
+  demands = capacity.sorted-demands(capacity.demands-for(item.request-id, jobs))
+  json-object(placement-fields(item) + [list:
+    field("resources", json-array(claims.map(native.json-quote))),
+    field("pool_demands", json-array(demands.map(demand-record)))])
+end
+
+fun reject-capacity(reason :: String) -> JsonReport:
+  reject-with("6", reason)
+end
+
+fun encode-capacity(result :: batch.SearchReport, jobs :: List<capacity.PoolRequest>) -> JsonReport:
+  encode-with("6", result, lam(item :: batch.Placement): placement-with-capacity(item, jobs) end, empty)
 end
