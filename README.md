@@ -590,3 +590,21 @@ uncertified, not a partial optimality claim. The verifier independently
 checks the original request partition, rooms and exclusive bookings, shift,
 and cumulative capacity using an event-delta sweep with releases before
 acquires at equal endpoints. It establishes feasibility, not optimality.
+
+### Native scheduling policy (priority and prior-placement stability)
+
+The distinct typed `src/priority.arr` API supports tiers 0–3; it never
+changes the existing count/shift CLI semantics. The lexicographic objective is
+selected tier counts from 3 down to 0, then fewer changed previously placed
+requests (an omitted request is a change), then absolute preference shift.
+Exact ties retain the first canonical ID/time/room traversal. A state cap
+exhaustion returns no purported optimum, and invalid prior request IDs or
+spans are rejected. Prior room identifiers may represent now-unavailable rooms
+and are used only as historical evidence, not extra resource reservations.
+
+The independent checker verifies feasibility, named and pooled resources, and
+recomputes each score component from source requests and actual placements.
+It does not assert optimality of an arbitrary supplied plan. Typed examples
+exercise exhaustive independent minute-index comparisons and the high-priority,
+stability and omission cases. The next milestone exposes the distinct policy
+through the versioned wire and CLI.
