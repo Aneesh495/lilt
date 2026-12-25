@@ -299,7 +299,7 @@ fun literal-choices(jobs :: List<policy.PolicyRequest>) -> List<batch.Choices>:
   jobs.map(lam(job :: policy.PolicyRequest):
     request = job.base.base.base
     need = request.need
-    options = range(need.window.start, need.window.stop - need.duration + 1).map(lam(start):
+    options = range(need.window.start, (need.window.stop - need.duration) + 1).map(lam(start):
       batch.scheduled(request.id, "Alpha", start, start + need.duration)
     end)
     batch.choices(request.id, need.preferred, options)

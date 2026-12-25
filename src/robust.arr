@@ -57,12 +57,18 @@ fun closure-error(closures :: List<RoomClosure>, catalog :: List<rooms.Room>) ->
   end
 end
 
+fun blank-id(id :: String) -> Boolean:
+  string-explode(id).all(lam(character :: String):
+    [list: " ", "\t", "\n", "\r", "\u000b", "\u000c", "\u00a0"].member(character)
+  end)
+end
+
 fun scenario-error(scenarios :: List<Scenario>, catalog :: List<rooms.Room>,
     seen :: List<String>) -> Option<String>:
   cases (List) scenarios:
     | empty => none
     | link(item, rest) =>
-      if string-length(string-trim(item.id)) == 0: some("scenario ID must not be blank")
+      if blank-id(item.id): some("scenario ID must not be blank")
       else if seen.member(item.id): some("duplicate scenario ID: " + item.id)
       else if item.closures.length() > 64: some("at most 64 room closures per scenario")
       else:
