@@ -203,3 +203,204 @@ fun check-robust(plan :: batch.Plan, claimed :: policy.Score,
       check-scenes(plan, claimed, jobs, pools, domain, verify.failed("missing scenarios"))
   end
 end
+
+# Scenario-local recourse is conditional on the verified common baseline.
+# Every world gets the same priority tiers, but its prior is that baseline.
+# This is not a jointly optimized two-stage policy.
+data Churn:
+  | churn(moved :: Number, removed :: Number, added :: Number)
+end
+
+data WorldResult:
+  | world-result(id :: String, plan :: batch.Plan, objective :: policy.Score,
+      changes :: Churn, effort :: batch.SearchEffort)
+end
+
+data RecourseReport:
+  | recourse-certified(common :: batch.Plan, common-score :: policy.Score,
+      common-effort :: batch.SearchEffort, worlds :: List<WorldResult>,
+      worst :: policy.Score, max-churn :: Number, total-visited :: Number)
+  | recourse-unproved(total-visited :: Number)
+  | recourse-rejected(reason :: String)
+end
+
+fun prior-placement(id :: String, slots :: List<batch.Placement>) -> Option<batch.Placement>:
+  cases (List) slots:
+    | empty => none
+    | link(slot, rest) =>
+      if slot.request-id == id: some(slot)
+      else: prior-placement(id, rest)
+      end
+  end
+end
+
+fun rebase-priors(jobs :: List<policy.PolicyRequest>, slots :: List<batch.Placement>)
+    -> List<policy.PolicyRequest>:
+  jobs.map(lam(job :: policy.PolicyRequest):
+    policy.policy-request(job.base, job.tier, prior-placement(job.base.base.base.id, slots))
+  end)
+end
+
+fun count-churn(before :: List<batch.Placement>, after :: List<batch.Placement>) -> Churn:
+  moved = before.filter(lam(old :: batch.Placement):
+    cases (Option) prior-placement(old.request-id, after):
+      | none => false
+      | some(next) => next <> old
+    end
+  end).length()
+  removed = before.filter(lam(old :: batch.Placement):
+    prior-placement(old.request-id, after) == none
+  end).length()
+  added = after.filter(lam(next :: batch.Placement):
+    prior-placement(next.request-id, before) == none
+  end).length()
+  churn(moved, removed, added)
+end
+
+fun churn-total(value :: Churn) -> Number:
+  value.moved + value.removed + value.added
+end
+
+fun ordered-scenarios(scenarios :: List<Scenario>) -> List<Scenario>:
+  scenarios.sort-by(lam(a :: Scenario, b :: Scenario): a.id < b.id end,
+    lam(a :: Scenario, b :: Scenario): a.id == b.id end)
+end
+
+fun worse-score(a :: policy.Score, b :: policy.Score) -> policy.Score:
+  if policy.better(a, b): b else: a end
+end
+
+fun solve-worlds(pending :: List<Scenario>, jobs :: List<policy.PolicyRequest>,
+    catalog :: List<rooms.Room>, equipment :: List<batch.ResourceBooking>,
+    pools :: List<capacity.Pool>, held :: List<capacity.Held>,
+    common :: batch.Plan, baseline-slots :: List<batch.Placement>,
+    common-score :: policy.Score, common-effort :: batch.SearchEffort,
+    limit :: Number, used :: Number, acc :: List<WorldResult>,
+    worst :: Option<policy.Score>, maximum :: Number) -> RecourseReport:
+  cases (List) pending:
+    | empty =>
+      cases (Option) worst:
+        | none => recourse-rejected("missing recourse worlds")
+        | some(score) => recourse-certified(common, common-score, common-effort,
+            acc.reverse(), score, maximum, used)
+      end
+    | link(item, rest) =>
+      if used >= limit: recourse-unproved(used)
+      else:
+        domain = materialize(item, catalog, equipment, held)
+        result = policy.plan-policy(jobs, domain.catalog, domain.equipment-holds,
+          pools, domain.pool-holds, limit - used)
+        cases (policy.PolicyReport) result:
+          | policy-rejected(reason) => recourse-rejected(item.id + ": " + reason)
+          | policy-unproved(effort) => recourse-unproved(used + effort.visited)
+          | policy-certified(plan, objective, effort) =>
+            cases (batch.Plan) plan:
+              | solved(slots, _, _) =>
+                changes = count-churn(baseline-slots, slots)
+                next-worst = cases (Option) worst:
+                  | none => objective
+                  | some(previous) => worse-score(previous, objective)
+                end
+                next-max = if churn-total(changes) > maximum: churn-total(changes)
+                  else: maximum end
+                world = world-result(item.id, plan, objective, changes, effort)
+                solve-worlds(rest, jobs, catalog, equipment, pools, held, common,
+                  baseline-slots, common-score, common-effort, limit,
+                  used + effort.visited, link(world, acc), some(next-worst), next-max)
+              | else => recourse-rejected("missing completed world plan")
+            end
+        end
+      end
+  end
+end
+
+fun plan-recourse(jobs :: List<policy.PolicyRequest>, catalog :: List<rooms.Room>,
+    equipment :: List<batch.ResourceBooking>, pools :: List<capacity.Pool>,
+    held :: List<capacity.Held>, scenarios :: List<Scenario>, limit :: Number) -> RecourseReport:
+  common = plan-robust(jobs, catalog, equipment, pools, held, scenarios, limit)
+  cases (policy.PolicyReport) common.result:
+    | policy-rejected(reason) => recourse-rejected(reason)
+    | policy-unproved(effort) => recourse-unproved(effort.visited)
+    | policy-certified(plan, objective, effort) =>
+      cases (batch.Plan) plan:
+        | solved(slots, _, _) =>
+          solve-worlds(ordered-scenarios(scenarios), rebase-priors(jobs, slots),
+            catalog, equipment, pools, held, plan, slots, objective, effort, limit,
+            effort.visited, empty, none, 0)
+        | else => recourse-rejected("missing completed common plan")
+      end
+  end
+end
+
+fun valid-effort(value :: batch.SearchEffort) -> Boolean:
+  num-is-integer(value.visited) and num-is-integer(value.pruned) and
+    (value.visited > 0) and (value.pruned >= 0) and (value.pruned <= value.visited)
+end
+
+# Independent feasibility/score replay. The state count is an accounting
+# witness, not proof of optimum on its own. The checker does not call search.
+fun check-worlds(worlds :: List<WorldResult>, pending :: List<Scenario>,
+    jobs :: List<policy.PolicyRequest>, baseline-slots :: List<batch.Placement>,
+    catalog :: List<rooms.Room>, equipment :: List<batch.ResourceBooking>,
+    pools :: List<capacity.Pool>, held :: List<capacity.Held>,
+    used :: Number, worst :: Option<policy.Score>, maximum :: Number,
+    claimed-worst :: policy.Score, claimed-max :: Number, claimed-used :: Number) -> Boolean:
+  cases (List) pending:
+    | empty => is-empty(worlds) and (used == claimed-used) and
+        (worst == some(claimed-worst)) and (maximum == claimed-max)
+    | link(item, rest) =>
+      cases (List) worlds:
+        | empty => false
+        | link(world, later) =>
+          if (world.id <> item.id) or not(valid-effort(world.effort)): false
+          else:
+            domain = materialize(item, catalog, equipment, held)
+            cases (verify.Verification) policy.check-policy(world.plan, world.objective,
+                jobs, domain.catalog, domain.equipment-holds, pools, domain.pool-holds):
+              | failed(_) => false
+              | feasible(_, _) =>
+                cases (batch.Plan) world.plan:
+                  | solved(slots, _, _) =>
+                    changes = count-churn(baseline-slots, slots)
+                    next-worst = cases (Option) worst:
+                      | none => world.objective
+                      | some(previous) => worse-score(previous, world.objective)
+                    end
+                    next-max = if churn-total(changes) > maximum: churn-total(changes)
+                      else: maximum end
+                    (changes == world.changes) and
+                      check-worlds(later, rest, jobs, baseline-slots, catalog, equipment,
+                        pools, held, used + world.effort.visited, some(next-worst), next-max,
+                        claimed-worst, claimed-max, claimed-used)
+                  | else => false
+                end
+            end
+          end
+      end
+  end
+end
+
+fun check-recourse(value :: RecourseReport, jobs :: List<policy.PolicyRequest>,
+    catalog :: List<rooms.Room>, equipment :: List<batch.ResourceBooking>,
+    pools :: List<capacity.Pool>, held :: List<capacity.Held>,
+    scenarios :: List<Scenario>, limit :: Number) -> Boolean:
+  cases (RecourseReport) value:
+    | recourse-certified(common, objective, effort, worlds, worst, maximum, used) =>
+      if not(rooms.positive-integer(limit)) or (limit > 100000) or
+          not(valid-effort(effort)) or (used > limit): false
+      else:
+        cases (verify.Verification) check-robust(common, objective, jobs, catalog,
+            equipment, pools, held, scenarios):
+          | failed(_) => false
+          | feasible(_, _) =>
+            cases (batch.Plan) common:
+              | solved(slots, _, _) =>
+                check-worlds(worlds, ordered-scenarios(scenarios), rebase-priors(jobs, slots),
+                  slots, catalog, equipment, pools, held, effort.visited, none, 0, worst, maximum, used)
+              | else => false
+            end
+        end
+      end
+    | else => false
+  end
+end
