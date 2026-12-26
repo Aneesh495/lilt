@@ -676,3 +676,18 @@ conditional world scores to a literal finite oracle over its four disjoint
 windows, checks deterministic repeated output, and tests the exact shared effort
 budget and one-state-short rejection. The component oracle relies on the fixture
 separability, not a claim that arbitrary user schedules decompose.
+
+### Reproducible source distribution
+
+From a Git checkout on Linux with the pinned Node version, npm, Python 3,
+Git, gzip and tar, run `npm ci --ignore-scripts --no-audit --no-fund` and
+`sh tools/verify-distribution.sh`. This creates two byte-identical tracked
+source archives, checks every member's Git blob and permissions separately,
+then installs the locked dependencies offline into a relocated extraction.
+The separately compiled Pyret CLI must reproduce the source checkout's
+version 9 recourse report byte for byte and replay its receipt. Foreign
+source bytes are rejected. The source archive is not a prebuilt binary or a
+claim of offline bootstrap without a populated npm cache. The distribution
+job supplements, rather than replaces, the typed and CLI gates.
+To create the tracked source archive, run
+`sh tools/package-source.sh HEAD > lilt-source.tar.gz` from the checkout.
