@@ -666,3 +666,13 @@ claim a jointly optimized two-stage policy or prove search optimality on replay.
 A certified campaign exits 0 even when an individual plan is partial; a
 budget-exhausted campaign exits 4 without any certified common or world plan.
 Invalid inputs or invalid replay exit 2. No external calendars are changed.
+
+A committed representative campaign, `examples/recourse-campaign.json`, uses eight
+requests (the current supported batch maximum), two differently equipped rooms,
+five explicit scenarios, shared exclusive equipment, pooled capacity and fixed
+room closures. It can be planned and independently replayed without any external
+calendar or state. The integration suite compares the native common and
+conditional world scores to a literal finite oracle over its four disjoint
+windows, checks deterministic repeated output, and tests the exact shared effort
+budget and one-state-short rejection. The component oracle relies on the fixture
+separability, not a claim that arbitrary user schedules decompose.

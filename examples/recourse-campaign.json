@@ -1,0 +1,308 @@
+{
+  "version": 9,
+  "rooms": [
+    {
+      "id": "Alpha",
+      "seats": 20,
+      "equipment": [
+        "screen-a"
+      ],
+      "blocked": []
+    },
+    {
+      "id": "Beta",
+      "seats": 20,
+      "equipment": [
+        "screen-b"
+      ],
+      "blocked": []
+    }
+  ],
+  "requests": [
+    {
+      "id": "g0-A",
+      "priority": 3,
+      "previous": null,
+      "resources": [
+        "projector"
+      ],
+      "pool_demands": [],
+      "meeting": {
+        "window": {
+          "start": 60,
+          "stop": 62
+        },
+        "duration": 1,
+        "preferred": 60,
+        "attendees": 4,
+        "equipment": [
+          "screen-a"
+        ]
+      }
+    },
+    {
+      "id": "g0-B",
+      "priority": 2,
+      "previous": null,
+      "resources": [
+        "projector"
+      ],
+      "pool_demands": [],
+      "meeting": {
+        "window": {
+          "start": 60,
+          "stop": 62
+        },
+        "duration": 1,
+        "preferred": 60,
+        "attendees": 4,
+        "equipment": [
+          "screen-b"
+        ]
+      }
+    },
+    {
+      "id": "g1-A",
+      "priority": 2,
+      "previous": null,
+      "resources": [],
+      "pool_demands": [
+        {
+          "pool_id": "kits",
+          "units": 1
+        }
+      ],
+      "meeting": {
+        "window": {
+          "start": 70,
+          "stop": 72
+        },
+        "duration": 1,
+        "preferred": 70,
+        "attendees": 4,
+        "equipment": [
+          "screen-a"
+        ]
+      }
+    },
+    {
+      "id": "g1-B",
+      "priority": 1,
+      "previous": null,
+      "resources": [],
+      "pool_demands": [
+        {
+          "pool_id": "kits",
+          "units": 1
+        }
+      ],
+      "meeting": {
+        "window": {
+          "start": 70,
+          "stop": 72
+        },
+        "duration": 1,
+        "preferred": 70,
+        "attendees": 4,
+        "equipment": [
+          "screen-b"
+        ]
+      }
+    },
+    {
+      "id": "g2-A",
+      "priority": 3,
+      "previous": null,
+      "resources": [
+        "projector"
+      ],
+      "pool_demands": [],
+      "meeting": {
+        "window": {
+          "start": 80,
+          "stop": 82
+        },
+        "duration": 1,
+        "preferred": 80,
+        "attendees": 4,
+        "equipment": [
+          "screen-a"
+        ]
+      }
+    },
+    {
+      "id": "g2-B",
+      "priority": 2,
+      "previous": null,
+      "resources": [
+        "projector"
+      ],
+      "pool_demands": [],
+      "meeting": {
+        "window": {
+          "start": 80,
+          "stop": 82
+        },
+        "duration": 1,
+        "preferred": 80,
+        "attendees": 4,
+        "equipment": [
+          "screen-b"
+        ]
+      }
+    },
+    {
+      "id": "g3-A",
+      "priority": 2,
+      "previous": null,
+      "resources": [],
+      "pool_demands": [],
+      "meeting": {
+        "window": {
+          "start": 90,
+          "stop": 92
+        },
+        "duration": 1,
+        "preferred": 90,
+        "attendees": 4,
+        "equipment": [
+          "screen-a"
+        ]
+      }
+    },
+    {
+      "id": "g3-B",
+      "priority": 1,
+      "previous": null,
+      "resources": [],
+      "pool_demands": [],
+      "meeting": {
+        "window": {
+          "start": 90,
+          "stop": 92
+        },
+        "duration": 1,
+        "preferred": 90,
+        "attendees": 4,
+        "equipment": [
+          "screen-b"
+        ]
+      }
+    }
+  ],
+  "pools": [
+    {
+      "id": "kits",
+      "units": 1
+    }
+  ],
+  "pool_bookings": [],
+  "equipment_bookings": [],
+  "state_limit": 100000,
+  "scenarios": [
+    {
+      "id": "alpha-outage",
+      "room_closures": [
+        {
+          "room_id": "Alpha",
+          "blocked": {
+            "start": 60,
+            "stop": 61
+          }
+        },
+        {
+          "room_id": "Alpha",
+          "blocked": {
+            "start": 90,
+            "stop": 91
+          }
+        }
+      ],
+      "equipment_holds": [],
+      "pool_holds": [
+        {
+          "id": "p1",
+          "pool_id": "kits",
+          "blocked": {
+            "start": 70,
+            "stop": 71
+          },
+          "units": 1
+        }
+      ]
+    },
+    {
+      "id": "beta-outage",
+      "room_closures": [
+        {
+          "room_id": "Beta",
+          "blocked": {
+            "start": 61,
+            "stop": 62
+          }
+        },
+        {
+          "room_id": "Beta",
+          "blocked": {
+            "start": 91,
+            "stop": 92
+          }
+        }
+      ],
+      "equipment_holds": [],
+      "pool_holds": [
+        {
+          "id": "p2",
+          "pool_id": "kits",
+          "blocked": {
+            "start": 71,
+            "stop": 72
+          },
+          "units": 1
+        }
+      ]
+    },
+    {
+      "id": "equipment-hold",
+      "room_closures": [],
+      "equipment_holds": [
+        {
+          "resource_id": "projector",
+          "blocked": {
+            "start": 80,
+            "stop": 81
+          }
+        }
+      ],
+      "pool_holds": []
+    },
+    {
+      "id": "late-equipment-hold",
+      "room_closures": [
+        {
+          "room_id": "Alpha",
+          "blocked": {
+            "start": 91,
+            "stop": 92
+          }
+        }
+      ],
+      "equipment_holds": [
+        {
+          "resource_id": "projector",
+          "blocked": {
+            "start": 81,
+            "stop": 82
+          }
+        }
+      ],
+      "pool_holds": []
+    },
+    {
+      "id": "clear",
+      "room_closures": [],
+      "equipment_holds": [],
+      "pool_holds": []
+    }
+  ]
+}
