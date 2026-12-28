@@ -483,3 +483,107 @@ check "16 native independent conditional recourse controls":
     range(0, 4).all(lam(second): recourse-control(first, second) end)
   end) is true
 end
+
+# M1 common-optimum cohort. The literal oracle already enumerates every
+# complete feasible leaf without the native branch score or bound.
+fun literal-tied-plans(jobs :: List<policy.PolicyRequest>) -> List<batch.Plan>:
+  choices = batch.ordered-choices(jobs.map(lam(job :: policy.PolicyRequest): job.base.base.base end), catalog)
+  leaves = enumerate(choices, leaf(empty, empty))
+  best-vector = leaves.foldl(lam(candidate :: Leaf, incumbent :: List<Number>):
+    vector = ref-score(candidate, jobs)
+    if lex-better(vector, incumbent): vector else: incumbent end
+  end, [list: -1, 0, 0, 0, 0, 0])
+  cohort = leaves.filter(lam(candidate :: Leaf): ref-score(candidate, jobs) == best-vector end)
+  cohort.map(lam(candidate :: Leaf):
+    cases (List) best-vector.reverse():
+      | empty => batch.search-limit
+      | link(neg-shift, _) => batch.solved(candidate.placed, candidate.dropped, 0 - neg-shift)
+    end
+  end)
+end
+
+fun tied-common(jobs :: List<policy.PolicyRequest>, scenarios :: List<robust.Scenario>,
+    fuel :: Number) -> robust.RobustTiesReport:
+  robust.plan-robust-ties(jobs, catalog, empty, pools, empty, scenarios, fuel)
+end
+
+fun all-cohort-controls(tier-a :: Number, tier-b :: Number, last :: Number) -> Boolean:
+  jobs = [list: make-job("A", 0, 3, 1, 0, tier-a, some(batch.scheduled("A", "Alpha", 1, 2))),
+    make-job("B", 0, 3, 2, 1, tier-b, none), make-job("C", 0, 3, 1, last, 1, none)]
+  scenarios = [list: robust.scenario("base", empty, empty, empty)]
+  expected = literal-tied-plans(jobs)
+  cases (policy.TiesReport) tied-common(jobs, scenarios, 10000).result:
+    | ties-certified(plans, objective, effort) =>
+      (plans == expected) and (effort.visited > 0) and
+      plans.all(lam(plan :: batch.Plan):
+        cases (verify.Verification) robust.check-robust(plan, objective, jobs, catalog,
+            empty, pools, empty, scenarios):
+          | feasible(_, _) => true
+          | failed(_) => false
+        end
+      end)
+    | else => false
+  end
+end
+
+check "common optimum cohort agrees with 48 exhaustive literal controls":
+  range(0, 4).all(lam(a):
+    range(0, 4).all(lam(b):
+      range(0, 3).all(lam(c): all-cohort-controls(a, b, c) end)
+    end)
+  end) is true
+end
+
+check "two mutually exclusive common rooms/time choices preserve both canonical ties":
+  a = make-job("A", 0, 3, 1, 1, 2, none)
+  b = make-job("B", 0, 3, 1, 1, 2, none)
+  early = robust.scenario("early", [list: robust.room-closure("Alpha", repair.span(0, 1))], empty, empty)
+  late = robust.scenario("late", [list: robust.room-closure("Alpha", repair.span(2, 3))], empty, empty)
+  jobs = [list: b, a]
+  worlds = [list: late, early]
+  result = tied-common(jobs, worlds, 1000)
+  expected = [list:
+    batch.solved([list: batch.scheduled("A", "Alpha", 1, 2)], [list: "B"], 0),
+    batch.solved([list: batch.scheduled("B", "Alpha", 1, 2)], [list: "A"], 0)]
+  cases (policy.TiesReport) result.result:
+    | ties-certified(plans, score, _) =>
+      (result.scenario-ids == [list: "early", "late"]) and
+      (plans == expected) and (score == policy.score(policy.counts(0, 1, 0, 0), 0, 0)) and
+      (tied-common([list: a, b], [list: early, late], 1000) == result) and
+      (plan-of(robust-result(jobs, worlds, 1000).result) ==
+        batch.solved([list: batch.scheduled("A", "Alpha", 1, 2)], [list: "B"], 0))
+    | else => false
+  end is true
+end
+
+check "cohort exhausts atomically on a one-state-short budget":
+  a = make-job("A", 0, 1, 1, 0, 2, none)
+  b = make-job("B", 0, 1, 1, 0, 2, none)
+  jobs = [list: a, b]
+  worlds = [list: robust.scenario("base", empty, empty, empty)]
+  full = tied-common(jobs, worlds, 1000)
+  cases (policy.TiesReport) full.result:
+    | ties-certified(plans, _, effort) =>
+      exact = tied-common(jobs, worlds, effort.visited)
+      short = tied-common(jobs, worlds, effort.visited - 1)
+      (plans.length() == 2) and (exact == full) and
+      (cases (policy.TiesReport) short.result:
+        | ties-unproved(spent) => spent.visited == (effort.visited - 1)
+        | else => false
+      end)
+    | else => false
+  end is true
+end
+
+check "invalid cohort inputs and the empty feasible schedule":
+  cases (policy.TiesReport) tied-common(empty, empty, 10).result:
+    | ties-rejected(_) => true
+    | else => false
+  end is true
+  cases (policy.TiesReport) tied-common(empty, [list: robust.scenario("base", empty, empty, empty)], 10).result:
+    | ties-certified(plans, objective, effort) =>
+      (plans == [list: batch.solved(empty, empty, 0)]) and
+      (objective == policy.score(policy.counts(0, 0, 0, 0), 0, 0)) and (effort.visited == 1)
+    | else => false
+  end is true
+end
