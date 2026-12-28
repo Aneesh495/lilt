@@ -174,6 +174,43 @@ fun plan-robust(jobs :: List<policy.PolicyRequest>, catalog :: List<rooms.Room>,
   end
 end
 
+# Enumerate the common optimal cohort only. World-conditional optimization
+# is a separate next stage; the existing v9 first-baseline recourse remains
+# unchanged. Every candidate is feasible under every prepared scenario.
+data RobustTiesReport:
+  | robust-ties-report(scenario-ids :: List<String>, result :: policy.TiesReport)
+end
+
+fun plan-robust-ties(jobs :: List<policy.PolicyRequest>, catalog :: List<rooms.Room>,
+    equipment :: List<batch.ResourceBooking>, pools :: List<capacity.Pool>,
+    held :: List<capacity.Held>, scenarios :: List<Scenario>, limit :: Number) -> RobustTiesReport:
+  cases (Option) scenario-domain(scenarios, catalog):
+    | some(reason) => robust-ties-report(empty, policy.ties-rejected(reason))
+    | none =>
+      ids = scenarios.map(lam(item :: Scenario): item.id end).sort()
+      cases (Option) policy.policy-error(jobs):
+        | some(reason) => robust-ties-report(ids, policy.ties-rejected(reason))
+        | none =>
+          domain = scenarios.map(lam(item :: Scenario): materialize(item, catalog, equipment, held) end)
+          pooled-jobs = jobs.map(lam(item :: policy.PolicyRequest): item.base end)
+          cases (Preparation) prepare-scenes(domain, pooled-jobs, pools, limit, empty):
+            | preparation-error(reason) => robust-ties-report(ids, policy.ties-rejected(reason))
+            | prepared(scenes) =>
+              cases (List) scenes:
+                | empty => robust-ties-report(ids, policy.ties-rejected("missing prepared scenarios"))
+                | link(first, _) =>
+                  choices = robust-choices(first.options, scenes, jobs)
+                  result = policy.solve-policy-ties(choices, limit,
+                    lam(slot :: batch.Placement, placed :: List<batch.Placement>):
+                      scenes.any(lam(item :: PreparedScene): item.conflict(slot, placed) end)
+                    end)
+                  robust-ties-report(ids, result)
+              end
+          end
+      end
+  end
+end
+
 # Independent replay never consults prepared choices or search predicates.
 # Instead, it revalidates the same supplied complete plan and score against
 # each scenario's own fixed reservations, geometry and event-sweep capacity.

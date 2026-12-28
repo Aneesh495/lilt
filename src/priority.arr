@@ -222,6 +222,93 @@ fun plan-policy(jobs :: List<PolicyRequest>, catalog :: List<rooms.Room>,
   end
 end
 
+# The original solver deliberately prunes an equality, because it needs
+# only the first canonical optimum. Joint recourse needs every tied common
+# optimum. Its separate mode prunes only a strictly worse optimistic score.
+data TiesReport:
+  | ties-certified(plans :: List<batch.Plan>, objective :: Score, effort :: batch.SearchEffort)
+  | ties-unproved(effort :: batch.SearchEffort)
+  | ties-rejected(reason :: String)
+end
+
+data TiesVisit:
+  | ties-visited(best :: Score, reversed :: List<Branch>, fuel :: Number, pruned :: Number)
+  | ties-exhausted(pruned :: Number)
+end
+
+fun cannot-match(pending :: List<PolicyChoice>, current :: Score, best :: Score) -> Boolean:
+  comparison = compare-counts(optimistic(pending, current.selected), best.selected)
+  (comparison < 0) or ((comparison == 0) and
+    ((current.changed > best.changed) or ((current.changed == best.changed) and (current.shift > best.shift))))
+end
+
+fun visit-ties(pending :: List<PolicyChoice>, current :: Branch, incoming :: TiesVisit,
+    conflicts :: batch.Conflict) -> TiesVisit:
+  cases (TiesVisit) incoming:
+    | ties-exhausted(_) => incoming
+    | ties-visited(best, reversed, fuel, pruned) =>
+      if fuel == 0: ties-exhausted(pruned)
+      else if cannot-match(pending, current.objective, best):
+        ties-visited(best, reversed, fuel - 1, pruned + 1)
+      else:
+        cases (List) pending:
+          | empty =>
+            if better(current.objective, best):
+              ties-visited(current.objective, [list: current], fuel - 1, pruned)
+            else if current.objective == best:
+              ties-visited(best, link(current, reversed), fuel - 1, pruned)
+            else:
+              ties-visited(best, reversed, fuel - 1, pruned)
+            end
+          | link(job, rest) =>
+            slots = visit-tied-options(job, job.choice.options, rest, current,
+              ties-visited(best, reversed, fuel - 1, pruned), conflicts)
+            visit-ties(rest, omit(job, current), slots, conflicts)
+        end
+      end
+  end
+end
+
+fun visit-tied-options(job :: PolicyChoice, options :: List<batch.Placement>,
+    rest :: List<PolicyChoice>, current :: Branch, incoming :: TiesVisit,
+    conflicts :: batch.Conflict) -> TiesVisit:
+  cases (TiesVisit) incoming:
+    | ties-exhausted(_) => incoming
+    | ties-visited(_, _, _, _) =>
+      cases (List) options:
+        | empty => incoming
+        | link(slot, later) =>
+          if conflicts(slot, current.placed):
+            visit-tied-options(job, later, rest, current, incoming, conflicts)
+          else:
+            next = visit-ties(rest, choose(job, slot, current), incoming, conflicts)
+            visit-tied-options(job, later, rest, current, next, conflicts)
+          end
+      end
+  end
+end
+
+# One shared fuel counter accounts for every entered search state. A failed
+# budget returns only effort, never a partial tie set. Strict pruning retains
+# possible equal leaves and reverse-accumulation restores canonical DFS order.
+fun solve-policy-ties(choices :: List<PolicyChoice>, limit :: Number,
+    conflicts :: batch.Conflict) -> TiesReport:
+  if not(num-is-integer(limit)) or (limit < 1) or (limit > 100000):
+    ties-rejected("state limit must be between 1 and 100000")
+  else:
+    empty-branch = branch(empty, empty, score(counts(0, 0, 0, 0), 0, 0))
+    missing = score(counts(-1, 0, 0, 0), 0, 0)
+    cases (TiesVisit) visit-ties(choices, empty-branch, ties-visited(missing, empty, limit, 0), conflicts):
+      | ties-exhausted(pruned) => ties-unproved(batch.search-effort(limit, pruned))
+      | ties-visited(best, reversed, remaining, pruned) =>
+        plans = reversed.reverse().map(lam(found :: Branch):
+          batch.solved(found.placed.reverse(), found.dropped.reverse(), found.objective.shift)
+        end)
+        ties-certified(plans, best, batch.search-effort(limit - remaining, pruned))
+    end
+  end
+end
+
 # Independent recomputation: count by filtering the whole request list against
 # the selected IDs, then compare every original placement with the actual plan.
 # The optimizer's incremental score and pruning predicate are never consulted.

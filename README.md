@@ -677,6 +677,22 @@ windows, checks deterministic repeated output, and tests the exact shared effort
 budget and one-state-short rejection. The component oracle relies on the fixture
 separability, not a claim that arbitrary user schedules decompose.
 
+### Common-optimum cohort (native API)
+
+Joint recourse cannot choose a common baseline solely by the first canonical
+optimal plan: several distinct baselines can share identical priority,
+movement and shift scores while producing different conditional outcomes.
+The native Pyret `robust.plan-robust-ties` API now returns every equally optimal
+common plan in the original deterministic traversal order, with the common
+score and one shared state-budget receipt. Its equality-aware branch bound
+prunes only strictly inferior optimistic scores. Exhausting even one search
+state before the complete proof returns `ties-unproved` without any partial
+cohort. The existing v9 CLI and conditional recourse semantics are unchanged;
+joint world optimization and a separately versioned CLI/receipt are subsequent
+milestones. The typed suite compares cohorts to complete independent literal
+leaf enumeration, checks scenario-order invariance, and verifies budget
+boundaries.
+
 ### Reproducible source distribution
 
 From a Git checkout on Linux with the pinned Node version, npm, Python 3,
