@@ -587,3 +587,125 @@ check "invalid cohort inputs and the empty feasible schedule":
     | else => false
   end is true
 end
+
+fun joint-job(id :: String, start :: Number, stop :: Number, preferred :: Number,
+    tier :: Number, features :: List<String>) -> policy.PolicyRequest:
+  policy.policy-request(capacity.pool-request(batch.resource-request(batch.request(id,
+    rooms.meeting(repair.span(start, stop), 1, preferred, 1, features)), empty),
+    empty), tier, none)
+end
+
+joint-catalog = [list: rooms.venue("Alpha", 20, [list: "A-only"], empty),
+  rooms.venue("Beta", 20, [list: "B-only"], empty)]
+joint-jobs = [list:
+  joint-job("J0", 2, 3, 2, 1, [list: "B-only"]),
+  joint-job("J1", 0, 2, 1, 0, [list: "A-only"]),
+  joint-job("J2", 1, 3, 1, 1, empty),
+  joint-job("J3", 1, 2, 1, 0, [list: "A-only"])]
+joint-worlds = [list:
+  robust.scenario("base-a", empty, empty, empty),
+  robust.scenario("closed", [list: robust.room-closure("Alpha", repair.span(0, 1)),
+    robust.room-closure("Beta", repair.span(0, 1))], empty, empty),
+  robust.scenario("base-b", empty, empty, empty)]
+joint-expected = batch.solved([list:
+  batch.scheduled("J0", "Beta", 2, 3),
+  batch.scheduled("J2", "Beta", 1, 2),
+  batch.scheduled("J3", "Alpha", 1, 2)], [list: "J1"], 0)
+
+fun joint-result(limit :: Number) -> robust.JointReport:
+  robust.plan-joint-recourse(joint-jobs, joint-catalog, empty, empty, empty, joint-worlds, limit)
+end
+
+check "joint common optimum picks a different tied baseline and halves recourse churn":
+  initial = robust.plan-recourse(joint-jobs, joint-catalog, empty, empty, empty, joint-worlds, 10000)
+  result = joint-result(10000)
+  cases (robust.RecourseReport) initial:
+    | recourse-certified(old, old-score, _, _, old-worst, old-max, _) =>
+      cases (robust.JointReport) result:
+        | joint-certified(score, effort, selected, evaluated, used) =>
+          (old <> selected.common) and (selected.common == joint-expected) and
+          (score == old-score) and (selected.worst == old-worst) and
+          (old-max == 2) and (selected.max-churn == 1) and
+          (evaluated.length() == 2) and
+          (used == (effort.visited + evaluated.foldl(lam(item :: robust.JointSummary, count :: Number):
+            count + item.visited
+          end, 0))) and
+          (robust.plan-joint-recourse(joint-jobs.reverse(), joint-catalog, empty, empty,
+            empty, joint-worlds.reverse(), 10000) == result)
+        | else => false
+      end
+    | else => false
+  end is true
+end
+
+check "joint search refuses the entire campaign if any tied baseline cannot be completed":
+  full = joint-result(10000)
+  cases (robust.JointReport) full:
+    | joint-certified(_, _, _, _, used) =>
+      (joint-result(used) == full) and
+      (joint-result(used - 1) == robust.joint-unproved(used - 1))
+    | else => false
+  end is true
+end
+
+check "selected joint world decisions independently verify against their own constraints":
+  cases (robust.JointReport) joint-result(10000):
+    | joint-certified(score, _, selected, _, _) =>
+      cases (batch.Plan) selected.common:
+        | solved(slots, _, _) =>
+          (robust.check-robust(selected.common, score, joint-jobs, joint-catalog,
+              empty, empty, empty, joint-worlds) == verify.feasible(3, 0)) and
+          selected.worlds.all(lam(world :: robust.WorldResult):
+            scenarios = joint-worlds.filter(lam(item :: robust.Scenario): item.id == world.id end)
+            cases (verify.Verification) robust.check-robust(world.plan, world.objective,
+                robust.rebase-priors(joint-jobs, slots), joint-catalog, empty, empty, empty, scenarios):
+              | feasible(_, _) => true
+              | failed(_) => false
+            end
+          end)
+        | else => false
+      end
+    | else => false
+  end is true
+end
+
+# A world-level tie can hide different total churn even when the old-prior
+# movement penalty and shift are identical. Use the actual native room
+# options, not a hand-authored list of candidate reports.
+fun duration-job(id :: String, start :: Number, stop :: Number, duration :: Number,
+    preferred :: Number, tier :: Number, features :: List<String>) -> policy.PolicyRequest:
+  policy.policy-request(capacity.pool-request(batch.resource-request(batch.request(id,
+    rooms.meeting(repair.span(start, stop), duration, preferred, 1, features)), empty),
+    empty), tier, none)
+end
+
+check "world score ties minimize actual churn rather than the first traversal leaf":
+  jobs = [list:
+    duration-job("A", 0, 4, 4, 0, 2, empty),
+    duration-job("B", 2, 4, 2, 2, 0, empty),
+    duration-job("C", 1, 2, 1, 1, 1, empty),
+    duration-job("D", 3, 4, 1, 3, 0, [list: "A-only"])]
+  baseline = [list: batch.scheduled("C", "Beta", 1, 2), batch.scheduled("D", "Alpha", 3, 4)]
+  world-jobs = robust.rebase-priors(jobs, baseline)
+  worlds = [list: robust.scenario("open", empty, empty, empty)]
+  result = robust.plan-robust-ties(world-jobs, joint-catalog, empty, empty, empty, worlds, 10000)
+  cases (policy.TiesReport) result.result:
+    | ties-certified(plans, objective, effort) =>
+      cases (Option) robust.best-world-tie(plans, baseline, objective, "open", effort):
+        | none => false
+        | some(selected) =>
+          (selected.objective == policy.score(policy.counts(0, 1, 1, 1), 1, 0)) and
+          (robust.churn-total(selected.changes) == 2) and
+          (selected.plan == batch.solved([list:
+            batch.scheduled("A", "Beta", 0, 4),
+            batch.scheduled("C", "Alpha", 1, 2),
+            batch.scheduled("D", "Alpha", 3, 4)], [list: "B"], 0)) and
+          (plan-of(robust.plan-robust(world-jobs, joint-catalog,
+            empty, empty, empty, worlds, 10000).result) ==
+            batch.solved([list: batch.scheduled("A", "Alpha", 0, 4),
+              batch.scheduled("B", "Beta", 2, 4),
+              batch.scheduled("C", "Beta", 1, 2)], [list: "D"], 0))
+      end
+    | else => false
+  end is true
+end
