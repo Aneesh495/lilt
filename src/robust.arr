@@ -615,3 +615,66 @@ fun plan-joint-recourse(jobs :: List<policy.PolicyRequest>, catalog :: List<room
       end
   end
 end
+
+# Independent feasibility and accounting replay for a native joint result.
+# The summary of every common plan is checked against the original worlds;
+# only the selected candidate has full world witnesses. A deterministic
+# whole-search replay must additionally bind the entire cohort and ranking.
+fun better-summary(next :: JointSummary, previous :: JointSummary) -> Boolean:
+  policy.better(next.worst, previous.worst) or
+    ((next.worst == previous.worst) and (next.max-churn < previous.max-churn))
+end
+
+fun check-joint(value :: JointReport, jobs :: List<policy.PolicyRequest>,
+    catalog :: List<rooms.Room>, equipment :: List<batch.ResourceBooking>,
+    pools :: List<capacity.Pool>, held :: List<capacity.Held>,
+    scenarios :: List<Scenario>, limit :: Number) -> Boolean:
+  cases (JointReport) value:
+    | joint-certified(score, effort, selected, evaluated, used) =>
+      if not(rooms.positive-integer(limit)) or (limit > 100000) or
+          not(valid-effort(effort)) or (used > limit) or is-empty(evaluated): false
+      else:
+        checked = evaluated.all(lam(item :: JointSummary):
+          if not(rooms.positive-integer(item.visited)) or
+              not(num-is-integer(item.max-churn)) or (item.max-churn < 0): false
+          else:
+            cases (verify.Verification) check-robust(item.common, score, jobs, catalog,
+                equipment, pools, held, scenarios):
+              | failed(_) => false
+              | feasible(_, _) => true
+            end
+          end
+        end)
+        counted = effort.visited + evaluated.foldl(lam(item :: JointSummary, total :: Number):
+          total + item.visited
+        end, 0)
+        winner = evaluated.foldl(lam(item :: JointSummary, best :: Option<JointSummary>):
+          cases (Option) best:
+            | none => some(item)
+            | some(previous) => if better-summary(item, previous): some(item) else: best end
+          end
+        end, none)
+        if not(checked) or (counted <> used): false
+        else:
+          cases (Option) winner:
+            | none => false
+            | some(best) =>
+              if (best.common <> selected.common) or (best.worst <> selected.worst) or
+                  (best.max-churn <> selected.max-churn) or
+                  (evaluated.filter(lam(item :: JointSummary): item.common == selected.common end).length() <> 1):
+                false
+              else:
+                cases (batch.Plan) selected.common:
+                  | solved(slots, _, _) =>
+                    check-worlds(selected.worlds, ordered-scenarios(scenarios),
+                      rebase-priors(jobs, slots), slots, catalog, equipment, pools, held,
+                      0, none, 0, selected.worst, selected.max-churn, best.visited)
+                  | else => false
+                end
+              end
+          end
+        end
+      end
+    | else => false
+  end
+end

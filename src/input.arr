@@ -1,6 +1,6 @@
 provide: parse-plan, load-plan, plan, is-plan, parse-batch, load-batch, parse-pruned-batch, load-pruned-batch,
   batch-plan, is-batch-plan, parse-equipment-batch, load-equipment-batch,
-  parse-capacity-batch, load-capacity-batch, parse-policy-batch, load-policy-batch, parse-robust-batch, load-robust-batch, parse-recourse-batch, load-recourse-batch, pool-demand,
+  parse-capacity-batch, load-capacity-batch, parse-policy-batch, load-policy-batch, parse-robust-batch, load-robust-batch, parse-recourse-batch, load-recourse-batch, parse-joint-batch, load-joint-batch, pool-demand,
   bind, object, whole, word, words, decode-array, field, read-json, read-schedule,
   interval, catalogue, equipment-claims, equipment-bookings end
 provide-types *
@@ -603,4 +603,13 @@ end
 
 fun load-recourse-batch(path :: String) -> Result<RobustBatchPlan>:
   bind(read-schedule(path), parse-recourse-batch)
+end
+
+# Version 10 uses the same validated input domain but a distinct objective.
+fun parse-joint-batch(text :: String) -> Result<RobustBatchPlan>:
+  bind(read-json(text), lam(value): decode-robust-batch(value, native.sha256-text(text), 10) end)
+end
+
+fun load-joint-batch(path :: String) -> Result<RobustBatchPlan>:
+  bind(read-schedule(path), parse-joint-batch)
 end

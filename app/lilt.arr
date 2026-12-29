@@ -16,7 +16,7 @@ import file("../src/incident.arr") as incident
 import file("../src/incident-input.arr") as incident-input
 import file("../src/snapshot.arr") as snapshot
 
-usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt plan-batch-capacity --json BATCH.json\n       lilt verify-batch-capacity BATCH.json REPORT.json\n       lilt plan-batch-policy --json BATCH.json\n       lilt verify-batch-policy BATCH.json REPORT.json\n       lilt plan-batch-robust --json BATCH.json\n       lilt verify-batch-robust BATCH.json REPORT.json\n       lilt plan-batch-recourse --json BATCH.json\n       lilt verify-batch-recourse BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json [--output FILE]\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json [--output FILE]"
+usage = "Usage: lilt plan SCHEDULE.json\n       lilt plan-batch BATCH.json\n       lilt plan-batch-pruned BATCH.json\n       lilt plan-batch-pruned --json BATCH.json\n       lilt plan-batch-equipment --json BATCH.json\n       lilt plan-batch-equipment --explain-json BATCH.json\n       lilt verify-batch-equipment BATCH.json REPORT.json\n       lilt plan-batch-capacity --json BATCH.json\n       lilt verify-batch-capacity BATCH.json REPORT.json\n       lilt plan-batch-policy --json BATCH.json\n       lilt verify-batch-policy BATCH.json REPORT.json\n       lilt plan-batch-robust --json BATCH.json\n       lilt verify-batch-robust BATCH.json REPORT.json\n       lilt plan-batch-recourse --json BATCH.json\n       lilt verify-batch-recourse BATCH.json REPORT.json\n       lilt plan-batch-joint-recourse --json BATCH.json\n       lilt verify-batch-joint-recourse BATCH.json REPORT.json\n       lilt repair-room-closure TIMETABLE.json\n       lilt verify-room-closure TIMETABLE.json REPORT.json\n       lilt repair-room-closures TIMETABLE.json\n       lilt verify-room-closures TIMETABLE.json REPORT.json\n       lilt apply-room-closures TIMETABLE.json REPORT.json [--output FILE]\n       lilt prepare-next-incident NEXT.json SNAPSHOT.json\n       lilt repair-room-closures-with-retries NEXT.json SNAPSHOT.json\n       lilt verify-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json\n       lilt apply-room-closures-with-retries NEXT.json SNAPSHOT.json REPORT.json [--output FILE]"
 
 fun fail(reason :: String) block:
   print-error("lilt: " + reason + "\n")
@@ -281,6 +281,58 @@ fun run-recourse-verification(schedule-path :: String, report-path :: String) bl
               native.quit(0)
             end
             else: fail("recourse verification failed")
+            end
+        end
+    end
+  end
+end
+
+
+fun joint-result(schedule :: input.RobustBatchPlan) -> batch-json.JsonReport:
+  base = schedule.base
+  result = robust.plan-joint-recourse(base.requests, base.catalogue, base.equipment-bookings,
+    base.pools, base.pool-bookings, schedule.scenarios, base.state-limit)
+  cases (robust.JointReport) result:
+    | joint-certified(_, _, _, _, _) =>
+      if robust.check-joint(result, base.requests, base.catalogue, base.equipment-bookings,
+          base.pools, base.pool-bookings, schedule.scenarios, base.state-limit):
+        batch-json.encode-joint(result, base.requests, schedule.source-sha256)
+      else: batch-json.reject-joint("joint independent feasibility verification failed")
+      end
+    | else => batch-json.encode-joint(result, base.requests, schedule.source-sha256)
+  end
+end
+
+fun run-joint-batch(path :: String) block:
+  if not(regular-path(path)): show-json(batch-json.reject-joint(regular-path-error(path)))
+  else:
+    cases (E.Either) input.load-joint-batch(path):
+      | left(problem) => show-json(batch-json.reject-joint(problem))
+      | right(schedule) => show-json(joint-result(schedule))
+    end
+  end
+end
+
+# A version-10 receipt is intentionally canonical. Re-execute the verified
+# complete bounded search, including every common candidate, then compare
+# canonical bytes, not a user-supplied outer hash. This establishes
+# reproducibility and verifies feasibility/score, not generic optimality.
+fun run-joint-verification(schedule-path :: String, report-path :: String) block:
+  if not(regular-path(schedule-path)): fail(regular-path-error(schedule-path))
+  else if not(regular-path(report-path)): fail(regular-path-error(report-path))
+  else:
+    cases (E.Either) input.load-joint-batch(schedule-path):
+      | left(problem) => fail(problem)
+      | right(schedule) =>
+        cases (E.Either) input.read-schedule(report-path):
+          | left(problem) => fail(problem)
+          | right(saved) =>
+            expected = joint-result(schedule)
+            if (expected.code == 0) and ((saved == expected.text) or (saved == (expected.text + "\n"))): block:
+              print("Joint recourse: independent feasibility and score verified; exact canonical campaign replay matched (not an independent optimality proof)\n")
+              native.quit(0)
+            end
+            else: fail("joint recourse canonical receipt mismatch or no certified campaign")
             end
         end
     end
@@ -653,6 +705,7 @@ fun run-verification-args(command :: String, rest :: List<String>) block:
           else if command == "verify-batch-policy": run-policy-verification(schedule, report-path)
           else if command == "verify-batch-robust": run-robust-verification(schedule, report-path)
           else if command == "verify-batch-recourse": run-recourse-verification(schedule, report-path)
+          else if command == "verify-batch-joint-recourse": run-joint-verification(schedule, report-path)
           else: run-verification(schedule, report-path)
           end
         | empty => invalid-report-arguments(command)
@@ -674,7 +727,7 @@ fun run-arguments(command :: String, rest :: List<String>) block:
     | empty => fail(usage)
     | link(first, extra) =>
       explain = (command == "plan-batch-equipment") and (first == "--explain-json")
-      if explain or (((command == "plan-batch-pruned") or (command == "plan-batch-equipment") or (command == "plan-batch-capacity") or (command == "plan-batch-policy") or (command == "plan-batch-robust") or (command == "plan-batch-recourse")) and (first == "--json")):
+      if explain or (((command == "plan-batch-pruned") or (command == "plan-batch-equipment") or (command == "plan-batch-capacity") or (command == "plan-batch-policy") or (command == "plan-batch-robust") or (command == "plan-batch-recourse") or (command == "plan-batch-joint-recourse")) and (first == "--json")):
         cases (List) extra:
           | link(path, tail) =>
             if not(is-empty(tail)): fail(usage)
@@ -683,11 +736,12 @@ fun run-arguments(command :: String, rest :: List<String>) block:
             else if command == "plan-batch-policy": run-policy-batch(path)
             else if command == "plan-batch-robust": run-robust-batch(path)
             else if command == "plan-batch-recourse": run-recourse-batch(path)
+            else if command == "plan-batch-joint-recourse": run-joint-batch(path)
             else: run-json-batch(path)
             end
           | empty => fail(usage)
         end
-      else if is-empty(extra) and (command <> "plan-batch-equipment") and (command <> "plan-batch-capacity") and (command <> "plan-batch-policy") and (command <> "plan-batch-robust") and (command <> "plan-batch-recourse"): run-file(command, first)
+      else if is-empty(extra) and (command <> "plan-batch-equipment") and (command <> "plan-batch-capacity") and (command <> "plan-batch-policy") and (command <> "plan-batch-robust") and (command <> "plan-batch-recourse") and (command <> "plan-batch-joint-recourse"): run-file(command, first)
       else: fail(usage)
       end
   end
@@ -708,12 +762,12 @@ cases (List) args:
       | command == "repair-room-closures" then: run-closure-args(rest, true)
       | command == "verify-room-closures-with-retries" then: run-retry-report-args(rest, false)
       | command == "apply-room-closures-with-retries" then: run-retry-report-args(rest, true)
-      | (command == "verify-batch-equipment") or (command == "verify-batch-capacity") or (command == "verify-batch-policy") or (command == "verify-batch-robust") or (command == "verify-batch-recourse") or (command == "verify-room-closure") or
+      | (command == "verify-batch-equipment") or (command == "verify-batch-capacity") or (command == "verify-batch-policy") or (command == "verify-batch-robust") or (command == "verify-batch-recourse") or (command == "verify-batch-joint-recourse") or (command == "verify-room-closure") or
           (command == "verify-room-closures") or (command == "apply-room-closures") or
           (command == "prepare-next-incident") or (command == "repair-room-closures-with-retries") then:
         run-verification-args(command, rest)
       | (command == "plan") or (command == "plan-batch") or (command == "plan-batch-pruned") or
-          (command == "plan-batch-equipment") or (command == "plan-batch-capacity") or (command == "plan-batch-policy") or (command == "plan-batch-robust") or (command == "plan-batch-recourse") then:
+          (command == "plan-batch-equipment") or (command == "plan-batch-capacity") or (command == "plan-batch-policy") or (command == "plan-batch-robust") or (command == "plan-batch-recourse") or (command == "plan-batch-joint-recourse") then:
         run-arguments(command, rest)
       | otherwise: fail(usage)
     end

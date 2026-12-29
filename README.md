@@ -732,3 +732,27 @@ claim of offline bootstrap without a populated npm cache. The distribution
 job supplements, rather than replaces, the typed and CLI gates.
 To create the tracked source archive, run
 `sh tools/package-source.sh HEAD > lilt-source.tar.gz` from the checkout.
+
+### Version 10: joint recourse command and replay
+
+Use the same eight input fields as version 9, with `"version": 10`. The
+joint command invokes the native Pyret tied-cohort solver; version 9 is
+unchanged. The output adds `evaluated` with every evaluated common plan,
+its worst conditional world score, maximum churn and world-search states.
+The selected `common` record contains the common cohort's effort; every
+selected world contains its own plan, score, churn and effort. Exhaustion
+returns only an uncertified envelope, never a partial campaign.
+
+```sh
+sh tools/run-cli.sh lilt.jarr plan-batch-joint-recourse --json INPUT.json > joint-receipt.json
+sh tools/run-cli.sh lilt.jarr verify-batch-joint-recourse INPUT.json joint-receipt.json
+```
+
+Keep the generated canonical receipt (the single trailing line break is
+optional). Replay independently checks common feasibility/scores and selected
+world constraints, churn and accounting, then re-executes the entire
+bounded campaign and compares exact canonical receipt bytes. This rejects
+altered source, missing/reordered candidates, changed scores and forged
+counters even if an outer digest is recomputed. It is a deterministic
+reproducibility check, **not** an independent generic proof of search
+optimality. It does not transmit or book anything.
