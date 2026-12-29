@@ -31,6 +31,12 @@ status=0
 sh "$installed/tools/run-cli.sh" "$scratch/installed.jarr" verify-batch-recourse "$scratch/foreign.json" "$scratch/source.json" >"$scratch/foreign.log" 2>&1 || status=$?
 test "$status" -eq 2
 grep -F 'recourse report source digest mismatch' "$scratch/foreign.log"
+# Independently compile both copies and compare the hard v10 cohort receipt.
+joint_input=examples/joint-recourse-campaign.json
+sh tools/run-cli.sh "$scratch/source.jarr" plan-batch-joint-recourse --json "$joint_input" > "$scratch/joint-source.json"
+( cd "$installed"; sh tools/run-cli.sh "$scratch/installed.jarr" plan-batch-joint-recourse --json "$joint_input" > "$scratch/joint-installed.json"
+  sh tools/run-cli.sh "$scratch/installed.jarr" verify-batch-joint-recourse "$joint_input" "$scratch/joint-source.json" )
+cmp "$scratch/joint-source.json" "$scratch/joint-installed.json"
 # Exercise the complete independent recourse campaign on the separately compiled install.
 sh "$installed/tools/verify-recourse-cli.sh" "$scratch/installed.jarr"
 python3 - "$scratch/manifest.json" <<'PY'
