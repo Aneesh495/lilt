@@ -756,3 +756,20 @@ altered source, missing/reordered candidates, changed scores and forged
 counters even if an outer digest is recomputed. It is a deterministic
 reproducibility check, **not** an independent generic proof of search
 optimality. It does not transmit or book anything.
+
+
+#### Independently enumerated version 10 campaign
+
+The checked-in `examples/joint-recourse-campaign.json` has eight requests and
+five scenarios. The literal JavaScript acceptance oracle enumerates all 3,600
+placement vectors (460 common-feasible vectors), independently reconstructs
+the four common policy optima, and then evaluates the conditional optima of
+each baseline. The eligible common baselines yield maximum churn values
+2, 3, 3 and 4. The native Pyret decision must select a maximum churn of 2,
+with the same independently computed common and worst-world objectives.
+The ordinary CLI gate validates every evaluated candidate, actual selected
+world placements, exact and one-state-short budgets, and canonical receipt
+replay. The distribution gate additionally compares source and separately
+compiled detached v10 receipt bytes. This is an exhaustive independent
+witness for this finite fixture, not a generic scalability or optimality
+claim for every possible schedule.
