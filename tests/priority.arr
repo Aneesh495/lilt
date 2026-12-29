@@ -709,3 +709,21 @@ check "world score ties minimize actual churn rather than the first traversal le
     | else => false
   end is true
 end
+
+check "joint result independently checks common plans and selected world witnesses":
+  value = joint-result(10000)
+  robust.check-joint(value, joint-jobs, joint-catalog, empty, empty, empty, joint-worlds, 10000) is true
+end
+
+check "joint accounting rejects an altered selected churn and incomplete summary cohort":
+  cases (robust.JointReport) joint-result(10000):
+    | joint-certified(score, effort, selected, evaluated, used) =>
+      bad = robust.joint-candidate(selected.common, selected.worlds, selected.worst,
+        selected.max-churn + 1)
+      (not(robust.check-joint(robust.joint-certified(score, effort, bad, evaluated, used),
+        joint-jobs, joint-catalog, empty, empty, empty, joint-worlds, 10000))) and
+        (not(robust.check-joint(robust.joint-certified(score, effort, selected, empty, used),
+          joint-jobs, joint-catalog, empty, empty, empty, joint-worlds, 10000)))
+    | else => false
+  end is true
+end

@@ -111,4 +111,97 @@ for(const w of sr.worlds){
   assert.deepEqual(w.churn,churn(sr.common.plan.placements,w.result.plan.placements));
 }
 verify(stable,sr);
+
+// Exact v10 joint objective on the concrete tied-baseline native fixture.
+// The v9 fixture and original verifier are intentionally left unchanged.
+const jointJob=(id,priority,start,stop,preferred,equipment=[])=>({
+  id,priority,previous:null,resources:[],pool_demands:[],
+  meeting:{window:{start,stop},duration:1,preferred,attendees:1,equipment}
+});
+const jointRoom=(id,equipment)=>({id,seats:20,equipment,blocked:[]});
+const jointInput={version:10,rooms:[jointRoom("Alpha",["A-only"]),jointRoom("Beta",["B-only"])],
+  requests:[jointJob("J0",1,2,3,2,["B-only"]),jointJob("J1",0,0,2,1,["A-only"]),
+    jointJob("J2",1,1,3,1),jointJob("J3",0,1,2,1,["A-only"])],
+  pools:[],pool_bookings:[],equipment_bookings:[],state_limit:10000,
+  scenarios:[scene("base-a"),scene("closed",[
+    {room_id:"Alpha",blocked:{start:0,stop:1}},{room_id:"Beta",blocked:{start:0,stop:1}}]),scene("base-b")]};
+function jointPlan(data,code=0){
+  write("joint.json",data);
+  const out=run(["plan-batch-joint-recourse","--json","joint.json"],code);
+  assert.equal(code===0?out.stderr:out.stdout,"");
+  const value=JSON.parse(code===0?out.stdout:out.stderr);
+  assert.equal(value.version,10);
+  if(code!==2)assert.equal(value.source_sha256,crypto.createHash("sha256").update(JSON.stringify(data)).digest("hex"));
+  return value;
+}
+function jointVerify(data,value,code=0){
+  write("joint.json",data);write("joint-receipt.json",value);
+  return run(["verify-batch-joint-recourse","joint.json","joint-receipt.json"],code);
+}
+function jointScore(data,record,worlds,prior=[]){
+  const plan=record.plan, byId=new Map(plan.placements.map(p=>[p.request_id,p]));
+  const old=new Map(prior.map(p=>[p.request_id,p]));
+  const obj={tier3:0,tier2:0,tier1:0,tier0:0,changed_prior:0,total_shift:0};
+  assert.equal(byId.size,plan.placements.length);
+  assert.equal(new Set(plan.unplaced).size,plan.unplaced.length);
+  assert.equal(byId.size+plan.unplaced.length,data.requests.length);
+  for(const j of data.requests){
+    const p=byId.get(j.id),before=old.get(j.id);
+    if(before&&(!p||p.room_id!==before.room_id||p.start_minute!==before.start_minute))obj.changed_prior++;
+    if(!p){assert.ok(plan.unplaced.includes(j.id));continue;}
+    assert.ok(!plan.unplaced.includes(j.id));
+    const room=data.rooms.find(r=>r.id===p.room_id);
+    assert.ok(room&&j.meeting.equipment.every(e=>room.equipment.includes(e)));
+    assert.equal(p.stop_minute-p.start_minute,j.meeting.duration);
+    assert.ok(p.start_minute>=j.meeting.window.start&&p.stop_minute<=j.meeting.window.stop);
+    assert.equal(p.resources.length,0);assert.equal(p.pool_demands.length,0);
+    for(const w of worlds){
+      for(let t=p.start_minute;t<p.stop_minute;t++){
+        assert.ok(!w.room_closures.some(c=>c.room_id===p.room_id&&c.blocked.start<=t&&t<c.blocked.stop));
+        assert.equal(plan.placements.filter(q=>q.room_id===p.room_id&&q.start_minute<=t&&t<q.stop_minute).length,1);
+      }
+    }
+    obj["tier"+j.priority]++;obj.total_shift+=Math.abs(p.start_minute-j.meeting.preferred);
+  }
+  assert.deepEqual(record.objective,obj);
+  assert.equal(plan.total_shift_minutes,obj.total_shift);
+}
+const joint=jointPlan(jointInput);
+assert.equal(joint.status,"certified");assert.equal(joint.evaluated.length,2);
+assert.equal(joint.max_churn,1);
+assert.deepEqual(joint.common.plan.unplaced,["J1"]);
+assert.deepEqual(joint.worlds.map(w=>w.id),["base-a","base-b","closed"]);
+jointScore(jointInput,joint.common,jointInput.scenarios);
+for(const entry of joint.evaluated)jointScore(jointInput,{plan:entry.plan,objective:joint.common.objective},jointInput.scenarios);
+for(const w of joint.worlds){
+  jointScore(jointInput,w.result,jointInput.scenarios.filter(s=>s.id===w.id),joint.common.plan.placements);
+  assert.deepEqual(w.churn,churn(joint.common.plan.placements,w.result.plan.placements));
+}
+assert.equal(joint.total_visited,joint.common.effort.visited+joint.evaluated.reduce((sum,x)=>sum+x.visited,0));
+assert.match(jointVerify(jointInput,joint).stdout,/exact canonical campaign replay matched/);
+const jointReverse={...jointInput,scenarios:[...jointInput.scenarios].reverse(),requests:[...jointInput.requests].reverse()};
+const jointReordered=jointPlan(jointReverse);
+assert.deepEqual({...jointReordered,source_sha256:null},{...joint,source_sha256:null});
+jointVerify(jointReverse,joint,2);
+const altered=(f)=>{const x=structuredClone(joint);f(x);jointVerify(jointInput,x,2);};
+altered(q=>q.evaluated.reverse());
+altered(q=>q.evaluated.pop());
+altered(q=>q.evaluated[0].visited++);
+altered(q=>q.evaluated[0].worst.tier3++);
+altered(q=>q.evaluated[0].max_churn++);
+altered(q=>q.common.objective.tier3++);
+altered(q=>q.worlds[0].churn.moved++);
+altered(q=>q.worlds[0].result.plan.placements[0].start_minute++);
+altered(q=>q.total_visited++);
+altered(q=>q.source_sha256="0".repeat(64));
+altered(q=>q.version=9);
+altered(q=>q.extra="forged");
+const exact=jointPlan({...jointInput,state_limit:joint.total_visited});
+assert.deepEqual({...exact,source_sha256:null},{...joint,source_sha256:null});
+const short=jointPlan({...jointInput,state_limit:joint.total_visited-1},4);
+assert.equal(short.status,"uncertified");assert.ok(!("common" in short)&&!("evaluated" in short)&&!("worlds" in short));
+jointVerify({...jointInput,state_limit:joint.total_visited-1},short,2);
+jointPlan({...jointInput,version:9},2);
+console.log("Joint v10: exact selected and cohort replay, independent placements and tamper controls passed.");
+
 console.log("Recourse CLI: "+calls+" real command controls passed.");

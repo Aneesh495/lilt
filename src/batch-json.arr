@@ -1,4 +1,4 @@
-provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity, reject-policy, encode-policy, reject-robust, encode-robust, reject-recourse, encode-recourse end
+provide: json-report, rejected, encode, reject-equipment, encode-equipment, reject-explanation, encode-explanation, reject-closure, encode-closure, reject-snapshot, encode-snapshot, encode-next-incident, encode-retry-closure, reject-retry-closure, reject-capacity, encode-capacity, reject-policy, encode-policy, reject-robust, encode-robust, reject-recourse, encode-recourse, reject-joint, encode-joint end
 provide-types *
 
 import lilt-native as native
@@ -359,5 +359,52 @@ fun encode-recourse(result :: robust.RecourseReport, jobs :: List<policy.PolicyR
         field("total_visited", num-to-string(used)),
         field("reason", native.json-quote("state limit exhausted; no campaign is certified"))]), 4)
     | recourse-rejected(reason) => reject-recourse("invalid schedule: " + reason)
+  end
+end
+
+# Version 10 includes the entire evaluated common optimum cohort, selected
+# world witnesses and exact shared-budget accounting, separately from v9.
+fun reject-joint(reason :: String) -> JsonReport:
+  reject-with("10", reason)
+end
+
+fun joint-plan-record(plan :: batch.Plan, pooled :: List<capacity.PoolRequest>) -> String:
+  cases (batch.Plan) plan:
+    | solved(placed, unplaced, shift) =>
+      json-object([list:
+        field("placements", json-array(placed.map(lam(item :: batch.Placement):
+          placement-with-capacity(item, pooled) end))),
+        field("unplaced", json-array(unplaced.map(native.json-quote))),
+        field("total_shift_minutes", num-to-string(shift))])
+    | else => "{}"
+  end
+end
+
+fun joint-summary-record(item :: robust.JointSummary, pooled :: List<capacity.PoolRequest>) -> String:
+  json-object([list: field("plan", joint-plan-record(item.common, pooled)),
+    field("worst", objective-record(item.worst)),
+    field("max_churn", num-to-string(item.max-churn)), field("visited", num-to-string(item.visited))])
+end
+
+fun encode-joint(result :: robust.JointReport, jobs :: List<policy.PolicyRequest>,
+    digest :: String) -> JsonReport:
+  pooled = jobs.map(lam(job :: policy.PolicyRequest): job.base end)
+  binding = [list: field("source_sha256", native.json-quote(digest))]
+  cases (robust.JointReport) result:
+    | joint-certified(score, effort, selected, evaluated, used) =>
+      json-report(envelope("10", "certified", binding + [list:
+        field("common", recourse-plan-record(selected.common, score, effort, pooled)),
+        field("evaluated", json-array(evaluated.map(lam(item :: robust.JointSummary):
+          joint-summary-record(item, pooled) end))),
+        field("worlds", json-array(selected.worlds.map(lam(world :: robust.WorldResult):
+          world-record(world, pooled) end))),
+        field("worst", objective-record(selected.worst)),
+        field("max_churn", num-to-string(selected.max-churn)),
+        field("total_visited", num-to-string(used))]), 0)
+    | joint-unproved(used) =>
+      json-report(envelope("10", "uncertified", binding + [list:
+        field("total_visited", num-to-string(used)),
+        field("reason", native.json-quote("state limit exhausted; no joint campaign is certified"))]), 4)
+    | joint-rejected(reason) => reject-joint("invalid schedule: " + reason)
   end
 end
