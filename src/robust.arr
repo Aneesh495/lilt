@@ -441,3 +441,177 @@ fun check-recourse(value :: RecourseReport, jobs :: List<policy.PolicyRequest>,
     | else => false
   end
 end
+
+# Joint recourse is a distinct native API. Each world's policy score is
+# independently maximized relative to that common plan; among tied world
+# optima choose minimum actual moved/removed/added churn, then canonical
+# order. This never sacrifices an eligible request merely to reduce churn.
+data JointCandidate:
+  | joint-candidate(common :: batch.Plan, worlds :: List<WorldResult>,
+      worst :: policy.Score, max-churn :: Number)
+end
+
+data JointSummary:
+  | joint-summary(common :: batch.Plan, worst :: policy.Score,
+      max-churn :: Number, visited :: Number)
+end
+
+data JointReport:
+  | joint-certified(common-score :: policy.Score, cohort-effort :: batch.SearchEffort,
+      selected :: JointCandidate, evaluated :: List<JointSummary>, total-visited :: Number)
+  | joint-unproved(total-visited :: Number)
+  | joint-rejected(reason :: String)
+end
+
+data CandidateReport:
+  | candidate-certified(candidate :: JointCandidate, total-visited :: Number)
+  | candidate-unproved(total-visited :: Number)
+  | candidate-rejected(reason :: String)
+end
+
+fun best-world-tie(plans :: List<batch.Plan>, baseline :: List<batch.Placement>,
+    objective :: policy.Score, id :: String, effort :: batch.SearchEffort) -> Option<WorldResult>:
+  plans.foldl(lam(plan :: batch.Plan, best :: Option<WorldResult>):
+    cases (batch.Plan) plan:
+      | solved(slots, _, _) =>
+        changes = count-churn(baseline, slots)
+        candidate = world-result(id, plan, objective, changes, effort)
+        cases (Option) best:
+          | none => some(candidate)
+          | some(previous) =>
+            if churn-total(changes) < churn-total(previous.changes): some(candidate)
+            else: best
+            end
+        end
+      | else => best
+    end
+  end, none)
+end
+
+fun solve-candidate-worlds(ids :: List<String>, pending :: List<PreparedScene>,
+    jobs :: List<policy.PolicyRequest>, baseline :: batch.Plan,
+    slots :: List<batch.Placement>, limit :: Number, used :: Number,
+    accumulated :: List<WorldResult>, worst :: Option<policy.Score>, maximum :: Number) -> CandidateReport:
+  cases (List) pending:
+    | empty =>
+      if not(is-empty(ids)): candidate-rejected("scenario preparation count disagrees")
+      else:
+        cases (Option) worst:
+          | none => candidate-rejected("missing joint worlds")
+          | some(score) => candidate-certified(
+              joint-candidate(baseline, accumulated.reverse(), score, maximum), used)
+        end
+      end
+    | link(prepared-world, rest) =>
+      cases (List) ids:
+        | empty => candidate-rejected("scenario preparation count disagrees")
+        | link(id, later) =>
+          if used >= limit: candidate-unproved(used)
+          else:
+            choices = prepared-world.options.map(lam(choice :: batch.Choices):
+              policy.policy-choice(choice, policy.priority-for(choice.id, jobs))
+            end)
+            result = policy.solve-policy-ties(choices, limit - used, prepared-world.conflict)
+            cases (policy.TiesReport) result:
+              | ties-rejected(reason) => candidate-rejected(id + ": " + reason)
+              | ties-unproved(effort) => candidate-unproved(used + effort.visited)
+              | ties-certified(plans, objective, effort) =>
+                cases (Option) best-world-tie(plans, slots, objective, id, effort):
+                  | none => candidate-rejected("missing world optimum")
+                  | some(world) =>
+                    next-worst = cases (Option) worst:
+                      | none => objective
+                      | some(previous) => worse-score(previous, objective)
+                    end
+                    next-max = num-max(maximum, churn-total(world.changes))
+                    solve-candidate-worlds(later, rest, jobs, baseline, slots,
+                      limit, used + effort.visited, link(world, accumulated),
+                      some(next-worst), next-max)
+                end
+            end
+          end
+      end
+  end
+end
+
+fun better-joint(next :: JointCandidate, previous :: JointCandidate) -> Boolean:
+  policy.better(next.worst, previous.worst) or
+    ((next.worst == previous.worst) and (next.max-churn < previous.max-churn))
+end
+
+fun select-joint-candidate(pending :: List<batch.Plan>, ids :: List<String>,
+    scenes :: List<PreparedScene>, jobs :: List<policy.PolicyRequest>,
+    common-score :: policy.Score, cohort-effort :: batch.SearchEffort,
+    limit :: Number, used :: Number, best :: Option<JointCandidate>,
+    summaries :: List<JointSummary>) -> JointReport:
+  cases (List) pending:
+    | empty =>
+      cases (Option) best:
+        | none => joint-rejected("missing common optimum cohort")
+        | some(selected) => joint-certified(common-score, cohort-effort,
+            selected, summaries.reverse(), used)
+      end
+    | link(baseline, rest) =>
+      if used >= limit: joint-unproved(used)
+      else:
+        cases (batch.Plan) baseline:
+          | solved(slots, _, _) =>
+            result = solve-candidate-worlds(ids, scenes, rebase-priors(jobs, slots),
+              baseline, slots, limit, used, empty, none, 0)
+            cases (CandidateReport) result:
+              | candidate-rejected(reason) => joint-rejected(reason)
+              | candidate-unproved(spent) => joint-unproved(spent)
+              | candidate-certified(candidate, spent) =>
+                next-best = cases (Option) best:
+                  | none => some(candidate)
+                  | some(previous) =>
+                    if better-joint(candidate, previous): some(candidate)
+                    else: best
+                    end
+                end
+                summary = joint-summary(baseline, candidate.worst, candidate.max-churn, spent - used)
+                select-joint-candidate(rest, ids, scenes, jobs, common-score, cohort-effort,
+                  limit, spent, next-best, link(summary, summaries))
+            end
+          | else => joint-rejected("missing completed common plan")
+        end
+      end
+  end
+end
+
+fun plan-joint-recourse(jobs :: List<policy.PolicyRequest>, catalog :: List<rooms.Room>,
+    equipment :: List<batch.ResourceBooking>, pools :: List<capacity.Pool>,
+    held :: List<capacity.Held>, scenarios :: List<Scenario>, limit :: Number) -> JointReport:
+  cases (Option) scenario-domain(scenarios, catalog):
+    | some(reason) => joint-rejected(reason)
+    | none =>
+      cases (Option) policy.policy-error(jobs):
+        | some(reason) => joint-rejected(reason)
+        | none =>
+          ordered = ordered-scenarios(scenarios)
+          ids = ordered.map(lam(item :: Scenario): item.id end)
+          domain = ordered.map(lam(item :: Scenario): materialize(item, catalog, equipment, held) end)
+          pooled-jobs = jobs.map(lam(item :: policy.PolicyRequest): item.base end)
+          cases (Preparation) prepare-scenes(domain, pooled-jobs, pools, limit, empty):
+            | preparation-error(reason) => joint-rejected(reason)
+            | prepared(scenes) =>
+              cases (List) scenes:
+                | empty => joint-rejected("missing prepared scenarios")
+                | link(first, _) =>
+                  choices = robust-choices(first.options, scenes, jobs)
+                  common = policy.solve-policy-ties(choices, limit,
+                    lam(slot :: batch.Placement, placed :: List<batch.Placement>):
+                      scenes.any(lam(item :: PreparedScene): item.conflict(slot, placed) end)
+                    end)
+                  cases (policy.TiesReport) common:
+                    | ties-rejected(reason) => joint-rejected(reason)
+                    | ties-unproved(effort) => joint-unproved(effort.visited)
+                    | ties-certified(plans, objective, effort) =>
+                      select-joint-candidate(plans, ids, scenes, jobs, objective, effort,
+                        limit, effort.visited, none, empty)
+                  end
+              end
+          end
+      end
+  end
+end

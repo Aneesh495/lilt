@@ -688,10 +688,35 @@ score and one shared state-budget receipt. Its equality-aware branch bound
 prunes only strictly inferior optimistic scores. Exhausting even one search
 state before the complete proof returns `ties-unproved` without any partial
 cohort. The existing v9 CLI and conditional recourse semantics are unchanged;
-joint world optimization and a separately versioned CLI/receipt are subsequent
-milestones. The typed suite compares cohorts to complete independent literal
+joint world optimization is exposed below as a separate native API. The
+separately versioned CLI/receipt remains a subsequent milestone. The typed suite compares cohorts to complete independent literal
 leaf enumeration, checks scenario-order invariance, and verifies budget
 boundaries.
+
+### Joint recourse (native API)
+
+The Pyret `robust.plan-joint-recourse` API reuses the prepared scenario
+constraints for every tied common optimal plan. Given a candidate common
+baseline, each world's policy objective is independently maximized; among
+equally scoring world plans it chooses minimum actual moved/removed/added
+churn and then the original traversal order. This does not deliberately
+remove otherwise optimal appointments in a nonbinding world. Among all
+equal-common-score baselines it maximizes the worst world score, then
+minimizes the maximum world churn, then retains the first canonical
+baseline on an exact tie.
+
+The joint result records the common optimum score, common search effort,
+selected world's plans, a summary for each evaluated common candidate, and
+the total visited states across the entire search. A single budget covers
+common enumeration and every candidate's conditional world searches. If
+even a later candidate runs out of fuel the complete optimization is
+unproved: no incumbent or partial campaign is exposed as certified.
+The native typed tests include an actual two-room closure fixture where
+common baseline selection reduces maximum churn from two to one without
+changing either the common score or worst-world score, and a mixed-duration
+world tie where minimum churn differs from the original first optimum.
+Version 9 CLI reports and independent replay retain existing semantics;
+a distinct CLI receipt with independent campaign replay is still planned.
 
 ### Reproducible source distribution
 
