@@ -169,12 +169,35 @@ fun fits-pool(start :: Number, stop :: Number, units :: Number,
   end
 end
 
+# Validate a positive fixed calendar in one event sweep. Its entire
+# occupancy changes only at entry boundaries; no need to rescan all
+# reservations for every start. Small and invalid direct inputs retain
+# the literal path.
+fun fixed-fits(usages :: List<Usage>, limit :: Number) -> Boolean:
+  if (usages.length() <= 8) or
+      not(usages.all(lam(item :: Usage): (item.units > 0) and (item.start < item.stop) end)):
+    not(usages.any(lam(entry :: Usage): use-at(entry.start, usages) > limit end))
+  else:
+    cases (List) usages:
+      | empty => true
+      | link(first, _) =>
+        start = usages.foldl(lam(item :: Usage, earlier :: Number):
+          num-min(earlier, item.start)
+        end, first.start)
+        stop = usages.foldl(lam(item :: Usage, later :: Number):
+          num-max(later, item.stop)
+        end, first.stop)
+        fits-pool(start, stop, 0, limit, usages)
+    end
+  end
+end
+
 fun fixed-error(pools :: List<Pool>, bookings :: List<Held>) -> Option<String>:
   cases (List) pools:
     | empty => none
     | link(item, rest) =>
       fixed = held-uses(item.id, bookings)
-      if fixed.any(lam(entry :: Usage): use-at(entry.start, fixed) > item.units end):
+      if not(fixed-fits(fixed, item.units)):
         some("held bookings exceed pool capacity: " + item.id)
       else: fixed-error(rest, bookings)
       end

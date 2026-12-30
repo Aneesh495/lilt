@@ -197,3 +197,19 @@ check "adaptive timestamp sweep matches 288 independent minute and literal contr
   capacity.fits-pool(0, 12, 1, 1, touching) is false
   capacity.interior-events(0, 12, touching).length() is 22
 end
+
+check "fixed calendar sweep matches literal minute occupancy in both orders":
+  range(0, 6).all(lam(offset):
+    range(1, 8).all(lam(limit):
+      used = range(0, 32).map(lam(i):
+        capacity.usage(i - offset, i - offset + 3, 1 + (if i < 16: 0 else: 1 end))
+      end)
+      expected = minute-fits(0 - offset, 34 - offset, 0, limit, used)
+      (capacity.fixed-fits(used, limit) == expected) and
+        (capacity.fixed-fits(used.reverse(), limit) == expected)
+    end)
+  end) is true
+  touching = range(0, 64).map(lam(i): capacity.usage(i, i + 1, 2) end)
+  capacity.fixed-fits(touching, 2) is true
+  capacity.fixed-fits(touching, 1) is false
+end
