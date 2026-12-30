@@ -202,7 +202,7 @@ check "fixed calendar sweep matches literal minute occupancy in both orders":
   range(0, 6).all(lam(offset):
     range(1, 8).all(lam(limit):
       used = range(0, 32).map(lam(i):
-        capacity.usage(i - offset, i - offset + 3, 1 + (if i < 16: 0 else: 1 end))
+        capacity.usage(i - offset, (i - offset) + 3, 1 + (if i < 16: 0 else: 1 end))
       end)
       expected = minute-fits(0 - offset, 34 - offset, 0, limit, used)
       (capacity.fixed-fits(used, limit) == expected) and
