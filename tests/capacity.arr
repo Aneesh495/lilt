@@ -170,3 +170,30 @@ check "independent capacity verifier rejects three-way overflow and allows adjac
     [list: a, b], catalog, empty, pools,
     [list: capacity.held("H", "kits", repair.span(0, 1), 1)]) is verify.failed("pool capacity exceeded: kits")
 end
+
+# Force the adaptive sweep with simultaneous starts/stops, partially
+# clipped intervals and repeated timestamps; compare to both independent
+# minute occupancy and the literal event-start implementation.
+fun sweep-control(offset :: Number, start :: Number, duration :: Number, limit :: Number) -> Boolean:
+  existing = range(0, 12).map(lam(i):
+    capacity.usage(i - offset, (i - offset) + 3, 1)
+  end)
+  expected = minute-fits(start, start + duration, 1, limit, existing)
+  (capacity.fits-pool(start, start + duration, 1, limit, existing) == expected) and
+    (capacity.fits-pool(start, start + duration, 1, limit, existing.reverse()) == expected) and
+    (capacity.fits-pool-direct(start, start + duration, 1, limit, existing) == expected)
+end
+
+check "adaptive timestamp sweep matches 288 independent minute and literal controls":
+  range(0, 8).all(lam(offset):
+    range(0, 4).all(lam(start):
+      range(1, 4).all(lam(duration):
+        range(3, 6).all(lam(limit): sweep-control(offset, start, duration, limit) end)
+      end)
+    end)
+  end) is true
+  touching = range(0, 12).map(lam(i): capacity.usage(i, i + 1, 1) end)
+  capacity.fits-pool(0, 12, 1, 2, touching) is true
+  capacity.fits-pool(0, 12, 1, 1, touching) is false
+  capacity.interior-events(0, 12, touching).length() is 22
+end

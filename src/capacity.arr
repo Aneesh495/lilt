@@ -110,9 +110,9 @@ fun held-uses(id :: String, bookings :: List<Held>) -> List<Usage>:
   end)
 end
 
-# On a half-open interval, occupancy changes only at event boundaries.
-# An upward change must occur at a start; stops cannot increase usage.
-fun fits-pool(start :: Number, stop :: Number, units :: Number,
+# Retain the no-allocation direct check for the small cohorts common in
+# branch-and-bound search. Larger positive-usage cohorts are swept once.
+fun fits-pool-direct(start :: Number, stop :: Number, units :: Number,
     capacity :: Number, usages :: List<Usage>) -> Boolean:
   ((use-at(start, usages) + units) <= capacity) and
     usages.all(lam(item :: Usage):
@@ -121,6 +121,52 @@ fun fits-pool(start :: Number, stop :: Number, units :: Number,
       else: true
       end
     end)
+end
+
+data CapacityEvent:
+  | capacity-event(at :: Number, delta :: Number)
+end
+
+fun interior-events(start :: Number, stop :: Number, usages :: List<Usage>) -> List<CapacityEvent>:
+  events = usages.foldl(lam(item :: Usage, found :: List<CapacityEvent>):
+    with-start = if (start < item.start) and (item.start < stop):
+      link(capacity-event(item.start, item.units), found)
+    else: found
+    end
+    if (start < item.stop) and (item.stop < stop):
+      link(capacity-event(item.stop, 0 - item.units), with-start)
+    else: with-start
+    end
+  end, empty)
+  events.sort-by(lam(a :: CapacityEvent, b :: CapacityEvent): a.at < b.at end,
+    lam(a :: CapacityEvent, b :: CapacityEvent): a.at == b.at end)
+end
+
+# Apply the net delta at a timestamp before testing occupancy. At a
+# shared boundary, ending and starting bookings are simultaneous.
+fun sweep-fits(events :: List<CapacityEvent>, at :: Number, current :: Number,
+    delta :: Number, limit :: Number) -> Boolean:
+  cases (List) events:
+    | empty => (current + delta) <= limit
+    | link(event, rest) =>
+      if event.at == at:
+        sweep-fits(rest, at, current, delta + event.delta, limit)
+      else if (current + delta) > limit: false
+      else: sweep-fits(rest, event.at, current + delta, event.delta, limit)
+      end
+  end
+end
+
+fun fits-pool(start :: Number, stop :: Number, units :: Number,
+    capacity :: Number, usages :: List<Usage>) -> Boolean:
+  if (usages.length() <= 8) or (stop <= start) or
+      not(usages.all(lam(item :: Usage): (item.units > 0) and (item.start < item.stop) end)):
+    fits-pool-direct(start, stop, units, capacity, usages)
+  else:
+    initial = use-at(start, usages) + units
+    (initial <= capacity) and
+      sweep-fits(interior-events(start, stop, usages), start, initial, 0, capacity)
+  end
 end
 
 fun fixed-error(pools :: List<Pool>, bookings :: List<Held>) -> Option<String>:
